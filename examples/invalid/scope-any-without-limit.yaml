@@ -1,0 +1,8 @@
+# Invalid on purpose: scope: any needs max_depth or limits.max_files.
+version: 1
+
+sites:
+  docs:
+    start_urls:
+      - https://docs.example.com/
+    scope: any

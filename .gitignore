@@ -7,3 +7,7 @@ derived/
 *.local.yaml
 experiments/*/node_modules/
 experiments/*/out/
+
+# Development
+node_modules/
+dist/

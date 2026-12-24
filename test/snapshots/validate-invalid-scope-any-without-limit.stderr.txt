@@ -1,0 +1,2 @@
+examples/invalid/scope-any-without-limit.yaml:8:12: error: Site "docs" has scope: any with no limit, so the crawl would never end. Set max_depth or limits.max_files.
+1 problem in scope-any-without-limit.yaml.

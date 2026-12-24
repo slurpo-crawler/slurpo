@@ -1,0 +1,12 @@
+# Invalid on purpose: the step names a site that does not exist.
+version: 1
+
+sites:
+  docs:
+    start_urls:
+      - https://docs.example.com/
+
+routines:
+  nightly:
+    steps:
+      - { id: fetch, mirror: dosc }

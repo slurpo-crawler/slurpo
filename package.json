@@ -1,0 +1,40 @@
+{
+  "name": "slurpo",
+  "version": "0.1.0",
+  "description": "Command-line-first website mirroring for Windows, macOS and Linux",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.15"
+  },
+  "bin": {
+    "slurpo": "bin/slurpo.js"
+  },
+  "files": [
+    "bin/",
+    "dist/",
+    "schema/",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "check": "tsc --noEmit && biome lint --error-on-warnings .",
+    "test": "node --import ./test/setup.ts --test \"test/**/*.test.ts\"",
+    "snapshots:update": "node --import ./test/setup.ts --test --test-update-snapshots \"test/**/*.test.ts\"",
+    "testsite": "node testsite/main.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "schema": "node scripts/generate-schema.ts",
+    "licences": "node scripts/check-licences.ts"
+  },
+  "dependencies": {
+    "commander": "^15.1.0",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "^24.19.5",
+    "typescript": "~7.1.2"
+  }
+}

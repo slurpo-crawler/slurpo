@@ -1,0 +1,9 @@
+# Invalid on purpose: the regex has an unclosed group.
+version: 1
+
+sites:
+  docs:
+    start_urls:
+      - https://docs.example.com/
+    rules:
+      - exclude: { regex: '/chapter(' }

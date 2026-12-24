@@ -1,0 +1,297 @@
+version: 1
+state_dir: .slurpo
+sites:
+  docs:
+    use:
+      - wordpress
+    start_urls:
+      - https://docs.example.com/
+    output: mirrors/docs
+    scope: host
+    assets: anywhere
+    rules:
+      - exclude:
+          regex: /wp-(admin|login|json)\b
+      - exclude:
+          regex: "[?&](replytocom|share)="
+      - exclude:
+          prefix: https://docs.example.com/feed/
+      - exclude:
+          regex: /logout\b
+      - include:
+          prefix: https://cdn.example.com/docs/
+    max_depth: 8
+    limits:
+      max_files: 50000
+      max_file_size: 50MB
+      max_error_rate: 5%
+    external_depth: 0
+    user_agent: Slurpo/1 (+https://example.org/about-this-mirror)
+    connections: 4
+    per_host:
+      connections: 2
+      delay: 500ms
+      jitter: 50%
+    timeout: 60s
+    attempts: 3
+    robots: obey
+    nofollow: obey
+    tls:
+      insecure_hosts: []
+    refetch: if-changed
+    revisit:
+      pages: 7d
+      assets: never
+    prune: false
+    sitemaps: true
+    ambiguous_as_folder: false
+    modify: localize
+    save_error_pages: false
+    log:
+      - errors
+      - warnings
+      - summary
+    naming:
+      content_disposition: ignore
+      replace: []
+    tidy: false
+    render:
+      mode: browser
+      only:
+        - regex: /chapter/
+      viewport: 1280x800
+      save_delay: 1s
+      materialize:
+        - canvas
+        - blob
+      scripts: remove
+    auth:
+      session: docs
+    attach:
+      - from: ocr
+        as: text-after-image
+      - from: narrate
+        as: audio-player
+        position: top
+    file_types:
+      mode: allow-all
+      groups: []
+      custom: []
+      html: []
+      replace: []
+    transforms: []
+    hooks:
+      timeout: 30s
+    scan: []
+    scan_attributes: []
+  private-copy:
+    use: []
+    start_urls:
+      - https://copy.example.net/
+    output: mirrors/private-copy
+    scope: host
+    assets: anywhere
+    rules: []
+    limits:
+      max_error_rate: 5%
+    external_depth: 0
+    user_agent: Slurpo/1 (+https://example.org/about-this-mirror)
+    connections: 4
+    per_host:
+      connections: 2
+      delay: 500ms
+      jitter: 50%
+    timeout: 60s
+    attempts: 3
+    robots: obey
+    nofollow: obey
+    tls:
+      insecure_hosts: []
+    refetch: if-changed
+    revisit:
+      pages: 7d
+      assets: never
+    prune: false
+    sitemaps: false
+    ambiguous_as_folder: false
+    modify: localize
+    save_error_pages: false
+    log:
+      - errors
+      - warnings
+      - summary
+    naming:
+      content_disposition: ignore
+      replace: []
+    tidy: false
+    render:
+      mode: http
+      viewport: 1280x800
+      save_delay: 0s
+      materialize: []
+      scripts: keep
+    auth:
+      basic:
+        username: ${env:COPY_USER}
+        password: ${env:COPY_PASSWORD}
+    attach: []
+    file_types:
+      mode: allow-all
+      groups: []
+      custom: []
+      html: []
+      replace: []
+    transforms: []
+    hooks:
+      timeout: 30s
+    scan: []
+    scan_attributes: []
+tools:
+  shots:
+    builtin: screenshot
+    options:
+      full_page: true
+      format: png
+      viewport: 1280x800
+    select:
+      media_type:
+        - text/html
+    output: "{path}.png"
+    mode: each
+    concurrency: 1
+    timeout: 5m
+    on_error: fail
+  thumbs:
+    command:
+      - magick
+      - "{input}"
+      - -thumbnail
+      - 400x
+      - "{output}"
+    select:
+      media_type:
+        - image/png
+        - image/jpeg
+        - image/webp
+      min_size: 20KB
+    output: "{path}.thumb.jpg"
+    mode: each
+    concurrency: 4
+    timeout: 5m
+    on_error: fail
+  ocr:
+    command:
+      - tesseract
+      - "{input}"
+      - "{output_base}"
+      - -l
+      - vie+eng
+      - txt
+    version_command:
+      - tesseract
+      - --version
+    select:
+      media_type:
+        - image/png
+        - image/jpeg
+      path: "**/_generated/**"
+    output: "{path}.txt"
+    mode: each
+    concurrency: 2
+    timeout: 2m
+    on_error: fail
+  page-text:
+    builtin: text
+    select:
+      media_type:
+        - text/html
+    output: "{path}.txt"
+    mode: each
+    concurrency: 1
+    timeout: 5m
+    on_error: fail
+  narrate:
+    command:
+      - ./scripts/narrate.sh
+      - "{input}"
+      - "{output}"
+    output: "{path}.m4a"
+    mode: each
+    concurrency: 1
+    timeout: 10m
+    max_items: 200
+    on_error: fail
+routines:
+  nightly:
+    lock: mirrors
+    lock_wait: 30m
+    timeout: 6h
+    env: {}
+    steps:
+      - id: docs
+        mirror: docs
+        if: success
+        continue_on_error: false
+      - id: shots
+        process: shots
+        input: docs
+        if: success
+        continue_on_error: false
+      - id: thumbs
+        process: thumbs
+        input: shots
+        if: success
+        continue_on_error: false
+      - id: ocr
+        process: ocr
+        input: docs
+        if: success
+        continue_on_error: false
+      - id: text
+        process: page-text
+        input: docs
+        if: success
+        continue_on_error: false
+      - id: audio
+        process: narrate
+        input: text
+        if: success
+        continue_on_error: false
+      - id: pages
+        localize: docs
+        if: success
+        continue_on_error: false
+      - id: publish
+        run:
+          - ./scripts/publish.sh
+          - "{project_dir}/mirrors/docs"
+        timeout: 10m
+        if: changed(docs)
+        continue_on_error: false
+      - id: step-9
+        wait: 30s
+        if: success
+        continue_on_error: false
+      - id: copy
+        mirror: private-copy
+        if: success
+        continue_on_error: true
+    finally:
+      - id: finally-1
+        run:
+          - ./scripts/notify.sh
+          - "{status}"
+        if: always
+        continue_on_error: false
+schedules:
+  nightly-3am:
+    routine: nightly
+    cron: 17 3 * * *
+    missed: run_once
+    delay: 0s
+    run_as: user
+  at-login:
+    routine: nightly
+    trigger: login
+    delay: 5m
+    run_as: user

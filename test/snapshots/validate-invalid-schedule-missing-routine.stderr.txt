@@ -1,0 +1,2 @@
+examples/invalid/schedule-missing-routine.yaml:15:27: error: Schedule "every-night" runs the routine "nightli", which is not defined. Routines: nightly.
+1 problem in schedule-missing-routine.yaml.
