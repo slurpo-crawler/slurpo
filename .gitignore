@@ -1,0 +1,9 @@
+# Slurpo state and output
+.slurpo/
+mirrors/
+derived/
+
+# Real site addresses and other local-only experiment files
+*.local.yaml
+experiments/*/node_modules/
+experiments/*/out/
