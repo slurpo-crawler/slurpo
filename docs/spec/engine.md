@@ -304,6 +304,9 @@ One name per thing, in all five documents and in the code.
 | Gap, delay | The time between the starts of two requests to a host; and its lower bound. | urls 11 |
 | Fetch job | The work on one URL from the moment it is taken to its recorded outcome. | Section 3 here |
 | Writer lock | The lock that lets one process write a site's state. | store 11 |
+| Reader rules | The six rules every reader of `crawl.db` obeys, so that it cannot make the WAL grow. | store 11 |
+| Counts | The numbers of URLs by state, kept in a table and not scanned. | store 4, 11 |
+| Soft limit, hard limit | The two sizes of the WAL file, 128 and 512 MiB, at which the writer checkpoints and at which it takes no new URL. | store 14 |
 
 ## 3. The crawl loop
 
@@ -375,8 +378,9 @@ loop:
     fill the open set up to 256 with nextHosts(after, n), passing over closed hosts
     drop every open host with nothing waiting and nothing in flight, and pacer.forget it if it is ready
 
+    held = store.walCheck().level is "hard"                         # store 14; see "The WAL" below
     full = max_files is set and copies + jobs in flight that hold no copy >= max_files
-    if not full and requests open < connections:
+    if not full and not held and requests open < connections:
         ready = open hosts with requests open < per_host.connections and pacer.readyAt(host) <= now
         row = ready is empty ? null : store.claimNext(ready)        # one transaction, store 12
         if row: start a fetch job for it (3.4); continue            # the job runs on its own; no wait here
@@ -385,7 +389,7 @@ loop:
         if hasWork() is false: break                                # the queue ran empty
         if full: break                                              # max_files ended the crawl
         if every host that still has waiting URLs is closed: break  # stopped short
-    waits for the first of: a job ends, the earliest readyAt of an open host, stop
+    waits for the first of: a job ends, the earliest readyAt of an open host, one second while held, stop
 ```
 
 Rules that go with it:
@@ -394,6 +398,7 @@ Rules that go with it:
 - **The gap is counted from the start of a request** (urls 11). `acquire` sets the host's next time to `now + delay × (1 + random × jitter)` when it lets a request start.
 - **`max_files`.** A job in flight whose row holds no copy counts as a file until it ends (urls 4). The count goes up when `save` returns for a row that had no copy.
 - **Hosts beyond 256.** A host that is not open waits for a place (store 12, urls 3).
+- **The WAL.** `walCheck()` is one `stat` call at most once a second, so asking on every turn of the loop costs nothing. While it answers `hard`, the WAL file is above 512 MiB because some program holds a read transaction on `crawl.db`. The loop then takes no new URL; jobs in flight finish and are recorded; it asks again every second. On the first `hard` it sends a `store` event with `action: "waiting"`, and on the first `ok` after that one with `action: "resumed"` and the time waited. After 10 minutes of `hard` without a break it throws `StoreWalError`: the jobs are given back as in 3.6, the run ends as `failed`, and the exit code is 1. The same check and the same wait stand in every other loop that writes: the redo walk (J14), reading links again (3.1, step 11), and the localize pass, after each document. Store 14 ("Keeping the WAL small") owns the limits and the reasons.
 - **Memory.** The loop holds the open hosts, the jobs in flight, the closed hosts and origins of this run, the start chains, and a cache of parsed `robots.txt` for at most 512 origins. A `robots.txt` that falls out of the cache is read again from the store with `getRobots`, not from the network.
 
 ### 3.4 One URL's journey
@@ -455,7 +460,7 @@ The loop of 3.3 ends in one of five ways. `runCrawl` returns which.
 
 Then, in this order:
 
-1. If the pass runs: `runLocalizePass` (localize 10). It starts with `runMoves`. It stops between two documents if the stop signal fires, and the run then counts as `stopped`.
+1. If the pass runs: `runLocalizePass` (localize 10). It starts with `runMoves`. After each document it calls `walCheck()` and waits as the loop of 3.3 does. It stops between two documents if the stop signal fires, and the run then counts as `stopped`.
 2. If `getMeta("raw_garbage")` is `1`: `collectRaw()` (store 8).
 3. The `summary` event (section 4.4).
 4. `endRun({ outcome, crawlFinished })`. `outcome` is `completed` for `finished`, `stopped` for `stopped`, and `failed` for the other three. With `crawlFinished` the store fixes every path (store 6).
@@ -677,11 +682,12 @@ The core never prints (plan, section 3). Phase 1 defined `project`, `problem`, `
 | `host` | When a host or origin is closed. | `host`, `origin` (when only one origin), `reason`, `anchor` |
 | `note` | For every warning and notice the four specifications name. | `severity` (`warning` or `notice`), `code`, `message`, and where they apply `url`, `host`, `rule` |
 | `progress` | At most once a second, and only when a number changed. | `site`, `stage` (`crawl` or `localize`), `saved`, `waiting`, `in_flight`, `failed`, `bytes`; in the pass also `done` and `total` |
+| `store` | When the engine stops taking URLs because the WAL file is over its hard limit, when it goes on, and when it gives up (3.3, store 14). | `site`, `action` (`waiting`, `resumed` or `gave-up`), `cause` (`wal-over-limit`), `wal_bytes`, `limit_bytes`, `waited_ms` |
 | `summary` | Section 4.4. | |
 
 A wrong project file or a wrong option is still a `problem` event, as in phase 1.
 
-In text mode the CLI prints `note`, `host`, `summary`, `problem` and `result`, a status line from `progress` on a terminal, and `fetch`, `wait` and `decision` only with `--verbose`. In `--json` mode it prints every event. In `--dry-run`, `decision` events are printed in both modes, in the layout of urls 7.
+In text mode the CLI prints `note`, `host`, `store`, `summary`, `problem` and `result`, a status line from `progress` on a terminal, and `fetch`, `wait` and `decision` only with `--verbose`. In `--json` mode it prints every event. In `--dry-run`, `decision` events are printed in both modes, in the layout of urls 7.
 
 The codes of `note`:
 
@@ -712,6 +718,7 @@ For `mirror` and `get`. The first row that applies wins.
 | The database is from a newer Slurpo, or damaged (`StoreVersionError`, `StoreCorruptError`) | 1 |
 | Stopped by SIGINT; by SIGTERM | 130; 143 |
 | A URL on a start chain answered 401 | 5 |
+| The WAL file stayed over its hard limit for ten minutes (`StoreWalError`, store 14) | 1 |
 | A file could not be written (`StoreFileError`); an internal error (`StoreStateError`, "no free path", link rows out of step with the extractor); the offline guard refused a host | 1 |
 | No start URL led to a saved file | 1 |
 | An anchor host was closed, so the crawl stopped short | 1 |
@@ -764,6 +771,8 @@ The scenarios of the plan, section 9, need more than phase 1's test website give
 | 22 | A second signal, and Windows. | 3.6. |
 | 23 | Test hosts without a port, and `https` in tests. | 4.1 and 4.7. |
 | 24 | The list of unassigned code points of Unicode 15.0 (naming 3, step 4). | A generated constant in `naming/unassigned.ts`. The JSON file that the check scripts in `experiments/naming/` read is not in the repository. Python 3.12's `unicodedata` is Unicode 15.0 and gives the list without a download; the count and the SHA-256 in naming 3 confirm it. |
+| 25 | A reader that holds a read transaction, so the WAL grows without end (found by E5). | The reader rules of store 11, and the writer's own limits: `walCheck()` in every loop that writes (3.3). |
+| 26 | The slowest reader calls E5 found: counting by state, and a page of the file index before anything is localised. | Kept counts and the index `urls_files` (store 4, 11, 13). |
 
 ## 5. Work packages
 
@@ -791,7 +800,7 @@ Three files change owner when package 0 is merged: `urls/normalise.ts` goes to p
 | 1 | Naming | `src/core/naming/` (`candidates.ts`, `claim.ts`, `media-types.ts`, `unassigned.ts`), `test/naming/` | naming 2 to 6, 9 | 0. `PathClaims` from `store/api.ts`, with a map in memory standing in for the store. | The 123 rows of naming 13 and the 16 groups of naming 14, each group in every order; properties 1 to 7 of naming 12 (property 7 on all three systems). `experiments/naming/cases.mjs`, `prop.mjs` and `tree.mjs` become the tests; `second.py` is the second opinion. | Medium | Mid-tier |
 | 2 | URLs and rules | `src/core/urls/rules.ts`, `scope.ts`, `decide.ts`, and `normalise.ts` from package 0; `test/urls/` | urls 2 to 7, 12 | 0, `tldts` | The tables of urls 2 (74 rows), 4 (17 rows) and 6 (29 rows, now against `tldts`); properties 2, 3, 4 and 6 of urls 15. `experiments/urls/t-norm.mjs`, `t-decide.mjs`, `t-order.mjs`, `t-misc.mjs` and `vmtest.mjs` become the tests. | Medium | Mid-tier |
 | 3 | Robots and sitemaps | `src/core/urls/robots.ts`, `sitemap.ts`; `test/urls/robots.test.ts`, `sitemap.test.ts` | urls 9, 10 | 0 | The 26 rows of urls 9, the table of the three `robots` values, the marks table, property 5 of urls 15, the `lastmod` forms. `t-robots.mjs` and `t-sitemap.mjs` become the tests. | Small | Mid-tier |
-| 4 | State store | `src/core/store/` (`db.ts`, `schema.ts`, `site-store.ts`, `files.ts`, `lock.ts`), `test/store/` | store, all of it | 0. A three-line claim stands in for naming in its tests. | The 20 transitions and the two code tables of store 5; the 10 invariants after random sequences of calls; `kill -9` after each step of A1 to A8 and B1 to B9 in a child process; the replay of moves, with the cases of naming 6; the lock (`lock-holder.mjs`, `lock-try.mjs`); `startRun` after a run that died; `verifyCopies`; `collectRaw`; the queue queries (`check1.mjs` to `check4.mjs`, `schema.sql`); property 8 of naming 12 once package 1 exists. | Large | The strongest |
+| 4 | State store | `src/core/store/` (`db.ts`, `schema.ts`, `site-store.ts`, `files.ts`, `lock.ts`), `test/store/` | store, all of it | 0. A three-line claim stands in for naming in its tests. | The 20 transitions and the two code tables of store 5; the 12 invariants after random sequences of calls, the counts and the file index among them; the six reader rules of store 11, as tests that `SiteReader` holds no read transaction after any call returns; `kill -9` after each step of A1 to A8 and B1 to B9 in a child process; the replay of moves, with the cases of naming 6; the lock (`lock-holder.mjs`, `lock-try.mjs`); `startRun` after a run that died; `verifyCopies`; `collectRaw`; the queue queries (`check1.mjs` to `check4.mjs`, `schema.sql`); property 8 of naming 12 once package 1 exists. **As a nightly benchmark, not a unit test:** the twelve marks of store 14 ("Marks the store must meet") on E5's data, starting from the scripts in `experiments/e5/`; and the list "What E5 did not measure" there says what those scripts do not yet cover. | Large | The strongest |
 | 5 | HTTP | `src/core/http/client.ts`, `decode.ts`, `media.ts`, `auth.ts`, and `guard.ts` from package 0; `test/http/` | 4.1, 4.2 here; urls 8 (`readLocation`), 11 (headers, logins, what counts as a page) | 0, `undici`, `tough-cookie` | The test website, with a small scenario of its own (`testsite/scenarios/http/`): each `Content-Encoding`, a body cut short, a slow body, each row of the failure table, the `Location` forms, the `Referer` table (`t-ref.mjs`), the login host rules, a `cookies.txt`, the offline guard. | Medium | Mid-tier, reviewed by the strongest: streams and aborts are easy to get subtly wrong |
 | 6 | Extractor | `src/core/extract/`, `test/extract/` | localize 2 to 6 | 0, `parse5`, `css-tree` | Every row of the tables of localize 4 and 5; the `srcset` and refresh steps; the character-set table; masking; properties 7 to 10 of localize 13. `experiments/localize/proto.mjs` and `cssfind.mjs` are the reference, with the differences localize lists; `t1.mjs` to `t9.mjs` become tests. It also fixes the place-with-span type that package 7 reads. | Medium | Mid-tier, with the prototype beside it |
 | 7 | Localizer | `src/core/localize/`, `test/localize/` | localize 7 to 10 | 0, 6. The pass needs package 4 for its last tests. | The tables of localize 7 and 8; `relative` and its six rows; properties 1 to 6 and 11 of localize 13; the fallback; the pass against the store, run twice. It can start on `relative`, escaping, splicing and the check with package 6's type alone. | Large | The strongest |
@@ -873,6 +882,16 @@ Made on 29 December 2026.
 1. **Hosts beyond 256.** Left as it is. A host without a place waits until an open host runs dry. No target site comes near 256 hosts with waiting URLs. If a `scope: any` crawl shows the wait in practice, add a rule that takes the place of the host that has held one longest.
 2. **`slurpo serve --dir <folder>`.** Added (4.3), so a `slurpo get` mirror can be viewed. It belongs to work package 11 for the server and package 10 for the option. The plan's command table says the same.
 3. **HTTP/2.** Stays off in phase 2, so that "one connection" is one request on the wire. If a target site answers HTTP/1.1 badly, the pacer gains a count of streams and HTTP/2 is turned on per host.
+
+## Changes after experiment E5
+
+Made on 29 December 2026, on the lead architect's rulings. All are owned by `state-store.md`; this document only calls them.
+
+1. `node:sqlite` stays (store 14, "Decision D5 after E5").
+2. The WAL file has a soft and a hard limit, and the loop takes no new URL above the hard one (3.3, the `store` event of 4.5, `StoreWalError` in 4.6).
+3. Readers obey six rules, and counts by state are kept, not scanned (store 11).
+4. The file index has its own partial index (store 13).
+5. Work package 4 has a nightly benchmark with twelve marks that replace E5's pass marks (section 5, store 14).
 
 ## Open questions
 

@@ -4,7 +4,7 @@ This is the specification of what Slurpo remembers about one site between runs: 
 
 Everything here is built in phase 2 unless a later phase is named. The code will live in `src/core/store/`. Schema version 1 is the schema of section 4. `docs/spec/engine.md` has the module map and the crawl loop, with the store call and the transaction of every step.
 
-Values marked **(E5)** are provisional. Experiment E5 (`docs/experiments/e5.md`) had not reported when this was written. Section 14 lists them in one table.
+Experiment E5 (`docs/experiments/e5.md`) measured this design on 29 December 2026, on 500,000 URLs and 5 million links. Its verdicts are applied throughout, and section 14 lists them in one table, with the marks the built store must meet and what E5 did not measure. Three things were added after E5 and are measured only by small checks: the index behind the file index (section 13), the kept counts (section 11) and the rule that keeps the WAL small (section 14).
 
 ## Contents
 
@@ -193,6 +193,7 @@ function openSiteReader(o: { stateDir: string; site: string }): SiteReader | nul
 | `StoreVersionError` | The database was written by a newer Slurpo (section 15). | 1 |
 | `StoreCorruptError` | SQLite reports damage (section 10). The message names `--fresh`. | 1 |
 | `StoreStateError` | A call that the tables of section 5 do not allow. Always a bug in the caller. | 1 |
+| `StoreWalError` | The WAL file stayed above its hard limit for ten minutes, because another program holds a read transaction on `crawl.db` (section 14, "Keeping the WAL small"). The message names the size and says to close that program. The run ends in order; rows are true and the next run continues. | 1 |
 | `StoreFileError` | A file could not be written, renamed or deleted: the disk is full, a permission is missing, or a folder stands where a file should go (code `write-failed`). The run ends; nothing false has been recorded. | 1 |
 
 ### The writer
@@ -257,6 +258,7 @@ interface SiteStore extends SiteReader {
   collectRaw(): Promise<{ removed: number; bytes: number }>;
   checkIntegrity(): string[];
   setMeta(key: string, value: string): void;
+  walCheck(): { bytes: number; level: "ok" | "soft" | "hard" };
 }
 
 interface RunStart {
@@ -341,6 +343,7 @@ interface ResolvedLink {
 | `verifyCopies` | Checks that files and blobs exist (section 10). |
 | `collectRaw` | Deletes blobs that no row uses (section 8). |
 | `checkIntegrity` | For tests: returns one line per broken invariant of section 4, and SQLite's `integrity_check`. |
+| `walCheck` | Looks at the size of the WAL file, at most once a second, and checkpoints if it is over a limit (section 14, "Keeping the WAL small"). The engine calls it after every unit of work that writes, and stops taking URLs while the answer is `hard`. |
 
 ### Readers
 
@@ -360,6 +363,8 @@ interface SiteReader {
 ```
 
 `counts().copies` is the number of URLs that hold a copy. It is what `limits.max_files` is measured against, across all runs.
+
+`counts()` does not scan `urls`. `byState` and `copies` are read from the table `counts`, which every state change keeps up in its own transaction (section 11, "Counts"). `waiting` and `fetching` are counted in the index `urls_due`.
 
 `byId` finds rows by `id`, at most 1,000 at a time. The engine needs it to turn `via_id` into the `Referer` header and into "found on", and `target_id` into the target of a redirect that is decided again.
 
@@ -486,6 +491,13 @@ CREATE TABLE moves (
   hash     BLOB
 ) STRICT;
 
+CREATE TABLE counts (
+  name TEXT    PRIMARY KEY,
+  n    INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX urls_files ON urls(id, media_type) WHERE store = 1 OR out_hash IS NOT NULL;
+
 CREATE VIEW files AS
 SELECT u.id           AS url_id,
        u.url          AS url,
@@ -500,9 +512,8 @@ SELECT u.id           AS url_id,
        u.size         AS source_size,
        u.fetched_at   AS fetched_at,
        u.localized_at AS localized_at
-FROM urls u
-WHERE u.path IS NOT NULL
-  AND ((u.store = 1 AND u.hash IS NOT NULL) OR (u.store = 2 AND u.out_hash IS NOT NULL))
+FROM urls u INDEXED BY urls_files
+WHERE (u.store = 1 OR u.out_hash IS NOT NULL)
   AND u.id NOT IN (SELECT url_id FROM moves);
 ```
 
@@ -602,8 +613,20 @@ Indexes besides the one on `url`:
 - `urls_due` holds only rows with work to do, in the order of the queue (section 12). Its size follows the queue, not the table.
 - `urls_redo` is the work list for deciding again. It is nearly always empty.
 - `urls_target` finds the rows that redirect to, or are aliases of, a given row.
+- `urls_files` holds exactly the rows that the view `files` lists: a direct file, or a document that the localizer has written. Its condition is the view's condition, written the same way, which is what lets SQLite use it. Section 13 has the reason and the measurements.
 
-There is no index on `state`. Counting 300,000 rows by state took 30 ms without one in a small check on the development Mac, and the index cost a quarter of the insert rate.
+There is no index on `state`. An index cost a quarter of the insert rate in a small check. Without one, counting by state is a pass over the whole table: E5 measured 91 ms at the median and 129 ms at the 99th percentile on 500,000 rows, and close to 2 s in its worst run beside a writer at full speed. So the counts are kept in a table of their own.
+
+### `counts`
+
+Ten rows, made with the database and never deleted: one for each state, named `new`, `saved`, `done`, `redirected`, `alias`, `failed_retry`, `failed_final`, `blocked` and `skipped`, and one named `copies`.
+
+| Column | Meaning |
+|---|---|
+| `name` | Which count. |
+| `n` | For a state: the number of rows of `urls` in it. For `copies`: the number of rows whose `store` is not null. |
+
+Section 11 ("Counts") says who writes it and why it exists.
 
 ### `links`
 
@@ -659,6 +682,8 @@ The localizer runs the same extractor over the same bytes, counts the places the
 8. `links` has rows only for `from_id` values whose `links_key` is not null, and every `to_id` exists.
 9. Every `host_id` exists in `hosts`.
 10. At most one row of `runs` has `ended_at` null and `outcome` null.
+11. Every row of `counts` equals what a scan of `urls` gives: `SELECT state, count(*) FROM urls GROUP BY state`, and `SELECT count(*) FROM urls WHERE store IS NOT NULL`.
+12. A row is in the index `urls_files` exactly when the view `files`, read without the test on `moves`, lists it. With invariants 4 and 7 that is: `store = 1`, or `out_hash` is not null.
 
 ## 5. URL states
 
@@ -751,6 +776,7 @@ A `sitemapLastmod` on the discovery replaces the stored one when its time is lat
 | 20 | A check finds the copy gone (section 10) | `saved`, null | `new`, waiting | Copy columns, `out_hash`, `out_size`, `localized_at` and `links_key` cleared, link rows deleted. `path` is kept. |
 
 - Any other call is a `StoreStateError`. In particular an outcome (7 to 13) needs the row to be `fetching`, except where the table says waiting.
+- **Counts.** Every transition that changes `state`, or that sets or clears `store`, adds to and takes from the rows of `counts` in the same transaction (section 11).
 - **Why `basis`.** `save`, `done` and `redirected` wait for file work before their transaction, and another fetch job can lower this row's position in that time. Transition 4 does not see it, because the row has no link rows and no target yet. So the engine passes the position and kinds it decided with, and the store compares them with the row inside the transaction. Without this, links decided with the old depth would stay, and the set of fetched URLs would depend on timing. `recordLinks` and `redone` are synchronous, but take the same check.
 - In phase 2 a row with a copy is never fetched again, so transitions 9 to 14 only meet rows without a copy. Phase 3 defines them for rows that hold one (section 16); the copy columns then stay as they are.
 - Transitions 16 and 17 on a row that holds a copy change nothing in phase 2. Transition 16 needs a row that has a position; `redecide` with `fetch` on a row without one is a `StoreStateError`, because such a row can only be allowed by a discovery.
@@ -1063,7 +1089,7 @@ The reason is cost. On the development Mac, writing and renaming a 20 KB file to
 In this order:
 
 1. **Did the last run die?** It did if a row of `runs` has no `ended_at` and no `outcome`. Mark it `died`, set `meta.raw_garbage`, and remember it for the result.
-2. If it died, run `PRAGMA quick_check` **(E5)**. Anything but `ok` is a `StoreCorruptError`.
+2. If it died, run `PRAGMA quick_check`. Anything but `ok` is a `StoreCorruptError`. E5 measured 0.84 to 0.99 s on the full database of 472 to 492 MB, with the file in the operating system's cache.
 3. Delete everything in `raw/tmp/` and `<output>/_slurpo/_tmp/`.
 4. `runMoves`.
 5. Transition 19: `UPDATE urls SET due = 1 WHERE due = 2`.
@@ -1139,14 +1165,39 @@ Who holds the lock is not written in the lock file. It is the row of `runs` that
 
 | Rule | Why |
 |---|---|
-| A reader never blocks the writer, and the writer never blocks a reader. | WAL mode: readers see the last committed state while a write goes on. |
-| A reader's call is one statement, or a few in one short read transaction. It keeps nothing open between calls. | A read transaction that stays open stops the WAL file from being reused, and the file grows. |
-| Lists are read in pages of at most 1,000 rows by `id`. | The same, and bounded memory. |
+| A reader never blocks the writer, and the writer never blocks a reader. | WAL mode: readers see the last committed state while a write goes on. In E5 no read and no write failed with a busy error in any run. |
 | A reader must not expect two pages to be from the same moment. | The writer commits between them. For a report that is fine. |
 
 `writerActive()` tells a reader whether a run is going: it tries the lock with no wait and lets go at once. Busy means a writer is alive. If the lock is free and a row of `runs` has not ended, the last run died.
 
 `slurpo serve` reads files from the mirror and needs no database.
+
+### Rules for every reader
+
+A reader cannot block the writer, but it can hurt it in one way: while a read transaction is open, SQLite cannot reuse the WAL file, and the file grows. E5 saw it reach 4 to 12 GB within minutes beside a writer at full speed, on a disk that was 99% full. No setting prevents that (section 14). So these rules bind every reader: `slurpo status`, `slurpo report`, the file index for tools, the desktop app later, and any code that opens `crawl.db` read-only. `SiteReader` obeys them by its construction, and nothing reads the database around it.
+
+| # | Rule | Number | From E5 |
+|---|---|---|---|
+| 1 | **No read transaction outlives one call.** A call is one statement in autocommit, or a few statements in one read transaction that ends before the call returns. Nothing is open across two pages, across an `await`, or while the caller waits for a person or a tool. | – | One read transaction held for 20 s let the WAL grow to 4,070 to 5,448 MB, whatever the checkpoint settings. |
+| 2 | **No iterator leaves the store.** Every call returns its rows as an array (`all()`), never a statement that is still stepping (`iterate()`). An open iterator is an open read transaction. | – | The same. |
+| 3 | **Lists are read in pages by key.** Each page asks for `id > ?` (or the next key of the index it reads) with a `LIMIT`. `OFFSET` is never used: its cost grows with the page number. | At most **1,000 rows** a page | A page of 1,000 files: 1.4 ms at the median, 1.9 ms at the 99th percentile. The first 1,000 pages that link to the most linked target: 0.13 ms. Reading all 470,000 of them at once took 260 ms idle, 4,558 ms in the worst run beside a writer, and 1,287 MB of memory. |
+| 4 | **A statement is one of three kinds**, and nothing else is allowed: a lookup by key (`url`, `id`, folded path); a page of an index, as in rule 3; or a page with a filter that no index serves, which may read on to the end of the table it pages through. No statement sorts, joins `links` without a key on it, or groups a whole table. | The third kind is at most one pass over `urls`: **150 ms on an idle database of 500,000 URLs**, and **1 s beside a writer at a crawl's pace** | A pass over `urls`: 91 ms at the median and 129 ms at the 99th percentile, idle. Beside a writer at 20 URLs a second the longest read of any kind was 549 ms. Lookups: at most 0.142 ms at the 99th percentile. |
+| 5 | **A reader that asks in a loop rests.** After each page or each lookup of a loop it yields for at least 10 ms before the next. | **10 ms** | With 10 ms rests the WAL stayed at or below 62 MB beside a writer at full speed and 8.5 MB at a crawl's pace. Without rests it reached 590 MB and 101 MB. |
+| 6 | **Counts are read from `counts`**, never by counting rows of `urls` by state. | One read of ten rows | See "Counts" below. |
+
+Calls of the third kind in rule 4 are `urls` with a `state`, `reason` or `outcome` filter, and `files` with `mediaTypes`. A filter that matches little makes one page read far, but reading a whole list this way is still one pass in total, because each page starts where the last one stopped. If a site ten times larger makes one such page too slow, the cure is to bound the range of `id` a single call may read and to return the place it stopped at. That is not built.
+
+### Counts
+
+`counts()` is the one question a program asks again and again while a run writes: a status line, a progress bar, the desktop app. Answered by a scan, it is the slowest reader call there is, it grows with the site, and it is the call E5 saw take close to 2 s. So the numbers are kept.
+
+- **Who writes.** The store, in the same transaction as the change. A save moves one from `new` to `saved`, adds one to `copies`, and adds one to `new`, `blocked` or `skipped` for each URL the page made known. The store gathers these during the transaction and writes each row of `counts` that changed once, just before the commit: at most ten small updates, on one page of the database.
+- **Statements that change many rows at once.** `resetPositions`, `failWaiting`, `requeueBlocked`, and transition 20 when a whole mirror is missing. They set the counts from the numbers their statements report, or, where those do not say enough, from one scan inside their transaction (91 ms on 500,000 rows).
+- **They cannot drift.** A count and the rows it counts change in one transaction, so a kill leaves both or neither. Invariant 11 says they agree, and `checkIntegrity` compares them with a scan after every test.
+- **What it costs.** In a small check on the development Mac (300,000 rows, three transactions a URL as in E5's final pattern, 30,000 saves, run twice): 1,615 and 1,644 saves a second without the counts, 1,533 and 1,555 with them, about 5%. Reading the ten rows took 0.004 ms. The same numbers by a scan took 43 ms at the median and 58 ms at most on those 336,000 rows.
+- **`waiting` and `fetching`** are not kept. They are counted in the index `urls_due`, which holds only rows with work to do: 2.5 ms at the median and 4.1 ms at the 99th percentile for 100,000 waiting URLs (E5). Keeping them would add two updates to every claim, the smallest and most frequent transaction.
+
+The alternative was to leave the counts as a scan with a stated cost. That is simpler and costs the writer nothing, and it would meet the mark of 1 s at a crawl's pace on 500,000 URLs. It was not chosen because the cost falls on the wrong side: a scan charges every reader, every time, more on a larger site and most when the writer is busy, while the kept counts charge the writer 5% of a rate that is already 50 times what a crawl of 20 hosts needs.
 
 ### One process, one connection
 
@@ -1158,7 +1209,7 @@ Nothing in the store or the frontier grows with the size of the site.
 
 | Held in memory | Bound |
 |---|---|
-| SQLite's page cache | 64 MiB **(E5)** |
+| SQLite's page cache | 64 MiB. The writer's peak memory in E5 was 312 MB, with its synthetic data included. |
 | Prepared statements | A fixed set |
 | Open hosts in the frontier | 256 |
 | Hosts and origins closed in this run | One short entry each. A host is closed only after repeated failures (`urls-and-rules.md`, section 11). |
@@ -1195,7 +1246,7 @@ The frontier holds **hosts**, not URLs. For each open host it keeps: the host ro
    UPDATE urls SET due = 2 WHERE id = ? AND due = 1 RETURNING *;
    ```
 
-   Each head is one seek in `urls_due`, whose columns are in exactly this order. There is no time in the condition and nothing to sort. The cost depends on the number of ready hosts, not on the length of the queue: about 6 microseconds a head and 36 a claim on a queue of 67,000 rows, in a small check on the development Mac.
+   Each head is one seek in `urls_due`, whose columns are in exactly this order. There is no time in the condition and nothing to sort. The cost depends on the number of ready hosts, not on the length of the queue. E5 measured it on 100,000 waiting URLs: 0.0021 ms for a head at the median, 0.024 ms for a claim with one ready host and 0.045 ms with twenty (0.24 ms at the 99th percentile).
 
 4. **Order.** This gives the order of `urls-and-rules.md`, section 3: needed files first, then by depth, then in the order of discovery, among the open hosts that may be asked now. Within a host the order is exact. A host that is not open waits for a place, so with more than 256 hosts waiting, a needed file on such a host can wait behind pages of open hosts. Every host gets a place in the end, because step 5 frees one whenever an open host runs dry, and `nextHosts` goes round all hosts in `id` order. That is all `urls-and-rules.md` needs for its claim that the set of fetched URLs does not depend on the order.
 
@@ -1211,7 +1262,7 @@ Start URLs and sitemaps do not go through this order. `urls-and-rules.md` reads 
 
 ## 13. The file index
 
-`slurpo report --files` (phase 3), tools (phase 6) and `attach` (phase 7) read one thing: the view `files`. Each row is one file that is in the mirror now.
+`slurpo report --files` (phase 3), tools (phase 6) and `attach` (phase 7) read one thing: the view `files`. Each row is one file that is in the mirror now. Readers obey the rules of section 11.
 
 ```sql
 SELECT url_id, url, kinds, media_type, charset, path, hash, size,
@@ -1242,11 +1293,52 @@ interface FileRow {
 - A document is listed only once the localizer has written it. A twin that is shown as another page has no file and is not listed.
 - A URL whose file is waiting to be moved is not listed until the move is done.
 - The view does not look at `state`. From phase 3 a URL whose last check failed still has its file, and is still listed.
-- `files({ mediaTypes })` adds `AND media_type IN (…)`. Path patterns such as `**/_generated/**` are matched by the caller on the rows it gets. The view is read in `id` order, a page at a time; reading all of it is one pass over `urls`.
+- `files({ mediaTypes })` adds `AND media_type IN (…)`. Path patterns such as `**/_generated/**` are matched by the caller on the rows it gets. The view is read in `id` order, a page at a time; reading all of it is one pass over the index `urls_files`.
 - A tool that should run again when a page's content changes, but not when only its links were rewritten, keys its skip rule on `source_hash`. One that works on the page as it looks offline, such as a screenshot, keys on `hash`. The tool contract of phase 6 chooses.
 - Other indexes must key on `url_id`, not on `path`. A provisional path can still move (section 6).
 
 Later phases that put other files into the mirror (section 16) replace this view in a migration, so readers keep one query.
+
+### The index behind the view
+
+**What was wrong.** The view used to read `urls` in `id` order and test each row. Before the localizer has written anything, no document passes the test, so one page read on to the end of the table. E5 measured 42 ms at the median for such a page on an idle database, and 3.9 s beside a writer at full speed. It was the long statement that let the WAL grow to gigabytes in E5's reader runs.
+
+**The fix.** The partial index `urls_files` (section 4) holds exactly the rows the view lists, in `id` order. The view names it with `INDEXED BY`, so the plan cannot change without an error. A page now reads 1,000 entries of the index and their rows, whatever share of the site is localised. `media_type` is in the index so that a media-type filter is tested there, without a visit to the row.
+
+The view's condition is `store = 1 OR out_hash IS NOT NULL`. The older condition also tested `path` and `hash`; invariants 4 and 7 make those tests always true. The condition must stay word for word the one of the index.
+
+**The plan**, from `EXPLAIN QUERY PLAN` on the query at the top of this section, and the same with a media-type filter:
+
+```
+SEARCH u USING INDEX urls_files (id>?)
+LIST SUBQUERY 3
+SCAN moves
+CREATE BLOOM FILTER
+```
+
+Before the fix the first line was `SEARCH u USING INTEGER PRIMARY KEY (rowid>?)`. The other three lines are the test on `moves`, a table that is nearly always empty.
+
+**Measured** with a `node:sqlite` script on the development Mac (Node 24.24, SQLite 3.55): 500,000 rows of `urls` with URLs, paths and hashes of realistic length, 400,000 of them fetched and 100,000 waiting, a 64 MiB cache, 200 pages of 1,000 rows spread over the table for each line. Times are in milliseconds for one page. "Localised" is the share of documents that have `out_hash`.
+
+| Data | Localised | Old view: median, 99th, longest | New view: median, 99th, longest |
+|---|---|---|---|
+| Every fetched URL is a document (the case E5 found) | 0% | 19.2, 65.1, 65.3 | 0.00, 0.00, 0.01 (nothing to list) |
+| | 50% | 1.64, 20.7, 31.7 | 1.30, 1.90, 2.14 |
+| | 100% | 1.38, 2.16, 2.49 | 1.42, 2.04, 3.24 |
+| One fetched URL in five is a direct file (E5's mix) | 0% | 1.61, 3.98, 5.62 | 1.49, 1.99, 2.28 |
+| | 50% | 1.59, 2.06, 2.36 | 1.50, 2.04, 2.11 |
+| | 100% | 1.37, 2.36, 2.82 | 1.37, 1.87, 1.93 |
+
+| With `mediaTypes`, new view, E5's mix, 100% localised | Median, 99th, longest |
+|---|---|
+| A type that most files have (`text/html`) | 1.47, 2.00, 2.04 |
+| A type that no file has, so the page reads the whole index of 400,000 entries | 12.2, 24.9, 26.9 |
+
+So a page of the file index costs 1.3 to 1.5 ms at the median and at most 3.3 ms in every case that has rows to list, and the slow case is gone. The old view's 19 ms for the first line is lower than E5's 42 ms: E5's database also held 5 million links, and its machine had other work. The shape is the same.
+
+**What it costs.** The index was 9.6 to 10.1 MB for 400,000 files, beside 147 to 152 MB for `urls`. Building it on the full table took 0.1 s. A save gets one more index entry for a direct file, and `writeLocalized` one for a document. In the check described in section 11 ("Counts") the save rate did not change within the noise (1,623 and 1,328 saves a second without the index, 1,644 and 1,615 with it). Setting `out_hash` alone, one transaction a document, fell from about 34,000 to about 19,500 documents a second, which is still more than a hundred times what the localize pass can parse.
+
+These checks ran on one idle machine, with `urls` alone. The marks of section 14 repeat them in the nightly benchmark on the full schema and beside a writer.
 
 ## 14. Database settings, transactions and checkpoints
 
@@ -1259,20 +1351,20 @@ Set on every connection unless marked "once", which is stored in the file.
 | `application_id` (once) | `0x534C5550`, the letters `SLUP` | So that a wrong file is refused. |
 | `page_size` (once) | 4096, SQLite's default | – |
 | `journal_mode` (once) | `WAL` | Decision D5. Readers and the writer do not block each other. |
-| `synchronous` | `NORMAL` **(E5)** | No `fsync` per commit. Safe against a process kill; see `fsync` in section 9. |
-| `checkpoint_fullfsync` | `ON` **(E5)** | On macOS a checkpoint then flushes the drive for real, so the database file itself survives a power cut. A few checkpoints a minute at most. No effect elsewhere. |
-| `busy_timeout` | 5000 ms **(E5)** | For the rare moments a connection must wait. |
-| `cache_size` | `-65536`, 64 MiB **(E5)** | Lookups by URL jump around a large index. Well inside the 500 MB limit of the nightly test. |
-| `wal_autocheckpoint` | 1000 pages, about 4 MB **(E5)** | SQLite's default. |
-| `journal_size_limit` | 67108864, 64 MiB **(E5)** | Shrinks the WAL file after an unusually large transaction. |
+| `synchronous` | `NORMAL` | No `fsync` per commit. Safe against a process kill; see `fsync` in section 9. E5: 40 kills on this setting, no damage and no acknowledged save lost. `FULL` would cut the save rate by a third (1,187 to 810 a second at a fifth of the size). Power loss was not tested. |
+| `checkpoint_fullfsync` | `ON` | On macOS a checkpoint then flushes the drive for real, so the database file itself survives a power cut. No effect elsewhere. It is not rare: a saved URL writes about 30 WAL frames, so at 20 saves a second SQLite checkpoints about every 2 s. E5 measured 9 to 36 ms a checkpoint with it and 0.5 to 28 ms without, which is 1 to 2% of the time at that pace. At full speed it is the largest single cost (1,077 saves a second with it, 2,006 without). It stays on, because a crawl never runs at full speed. |
+| `busy_timeout` | 5000 ms | For the rare moments a connection must wait. No call failed with a busy error in any E5 run. The checkpoints of "Keeping the WAL small" set a shorter one for their own call. |
+| `cache_size` | `-65536`, 64 MiB | Lookups by URL jump around a large index. E5: lookups at most 0.142 ms at the 99th percentile; writer peak 312 MB, inside the 500 MB limit of the nightly test. E5 did not show a gain over the default 2 MiB in this write pattern, and did in batches. |
+| `wal_autocheckpoint` | 1000 pages, about 4 MB | SQLite's default. E5: the WAL stayed at or below 20.3 MB with the writer alone. Larger values only gave a larger WAL. |
+| `journal_size_limit` | 67108864, 64 MiB | Shrinks the WAL file after it grew: E5 saw it bring 4 to 5 GB back to 67.1 MB. It acts only after the fact and bounds nothing while a reader holds on. |
 | `foreign_keys` | `OFF` | Section 4. |
 | `query_only` | `ON` for readers | A reader cannot write by mistake. |
 
 ### Transactions
 
 - **One step, one transaction.** Each row of the tables in section 9 that names a transaction is exactly one. A saved URL costs three small transactions: the claim of the URL, the claim of the path, and the save.
-- **Nothing is batched across URLs.** With `synchronous = NORMAL` a commit is an append to the WAL file without a flush, so batching would save little. It would cost what matters: after a kill, every URL in an open batch would have to be fetched again, and "at most the URLs in flight" would no longer hold. **(E5)** should confirm the rate with transactions of this size; a small check on the development Mac did 13,000 claim-and-save pairs a second on 300,000 rows.
-- **A transaction is as large as one answer.** A page with 150 links writes about 300 rows. The largest case is a sitemap of 50,000 entries, the limit `urls-and-rules.md` sets per file: about 100,000 rows in one transaction, during which the process does nothing else. That is expected to take around a second **(E5)**. It only makes pacing gaps longer, never shorter.
+- **Nothing is batched across URLs.** After a kill, every URL in an open batch would have to be fetched again, and "at most the URLs in flight" would no longer hold. E5 measured the price: 1,077 saved URLs a second in this pattern (1,346 URL inserts a second), where batches of 1,000 rows on the same schema gave 2,956 inserts. An earlier small check here had suggested 13,000 claim-and-save pairs a second; that was wrong by a factor of twelve, because its saves wrote no link rows. The price is accepted: see "Decision D5 after E5" below. If bulk work without a network ever needs more, such as reading the links of every document again, it may batch at least 1,000 rows, because nothing there has to be fetched again after a kill.
+- **A transaction is as large as one answer.** A page with 150 links writes about 300 rows. The largest case is a sitemap of 50,000 entries, the limit `urls-and-rules.md` sets per file: about 100,000 rows in one transaction, during which the process does nothing else. E5 measured 1.30 to 1.42 s when every URL is new and 0.60 to 0.63 s when all are known, with a WAL of 73.9 MB and 23.2 MB. It only makes pacing gaps longer, never shorter.
 - Every write transaction starts with `BEGIN IMMEDIATE`.
 
 ### Checkpoints
@@ -1281,27 +1373,107 @@ A checkpoint copies the WAL file into `crawl.db` and is the moment the database 
 
 | When | Kind | Notes |
 |---|---|---|
-| Every 1,000 WAL pages | SQLite's own, passive | Never waits for a reader. |
-| Every 60 seconds of a run, if anything was written **(E5)** | `PRAGMA wal_checkpoint(PASSIVE)` | Bounds what a power cut can lose in a slow crawl to about a minute. Site A writes too little to reach 1,000 pages in ten. |
-| When that call reports more than 16,384 frames in the WAL, 64 MiB **(E5)** | `PRAGMA wal_checkpoint(RESTART)` with a busy timeout of 1 second | Readers that overlap without a gap can keep the WAL from ever being reused. This makes them wait once, for at most a second. |
+| Every 1,000 WAL pages | SQLite's own, passive | Never waits for a reader. About every 2 s at 20 saves a second, 9 to 36 ms each (E5). With the writer alone it keeps the WAL at or below 20.3 MB. |
+| Every 60 seconds of a run, if anything was written since the last one | `PRAGMA wal_checkpoint(PASSIVE)` | For a slow crawl only. Site A saves one URL every 3 s, about 10 frames a second, so SQLite's own checkpoint would come every 100 s or so. This bounds what a power cut can lose to about a minute. **It does not bound the WAL.** E5 showed that: with this timer as the only rule the file reached 590 MB beside a reader that never rests, and 4 to 12 GB beside long read statements. |
+| When the WAL file is over a limit | `PRAGMA wal_checkpoint(TRUNCATE)` | The next subsection. |
 | `endRun` | `PRAGMA wal_checkpoint(TRUNCATE)` | Leaves one tidy file. If a reader is in the way for 5 seconds, it is skipped; the next run does it. |
 
-### To be confirmed by E5
+### Keeping the WAL small
 
-E5 measured the baseline schema. These are the values this document chose without its numbers, and the changes it should be run again on.
+**The problem.** SQLite can only start the WAL file again from its beginning at a moment when no reader is using it. A reader that asks without a rest leaves few such moments, and a read transaction that stays open leaves none. Until then every write makes the file longer. No setting bounds this: E5 tried `wal_autocheckpoint` from 1,000 to 10,000 and `journal_size_limit` on and off, and one read transaction held for 20 s gave 4,070 to 5,448 MB every time. With long read statements back to back the file reached 12,256 MB, on a disk with 11 to 15 GB free.
 
-| # | Value or change | What to confirm |
-|---|---|---|
-| 1 | `synchronous = NORMAL` | No lost commit and no damage in the `kill -9` test. |
-| 2 | `cache_size` 64 MiB | Lookup under 1 ms at 500,000 rows; peak memory. |
-| 3 | `wal_autocheckpoint` 1000, `journal_size_limit` 64 MiB | WAL size over the run. |
-| 4 | `checkpoint_fullfsync = ON` | Cost per checkpoint on macOS. |
-| 5 | `busy_timeout` 5000 ms | Reader never waits over a second. |
-| 6 | One transaction per answer, three per URL, none across URLs | Rate still above the E5 pass mark of 5,000 URL inserts a second. |
-| 7 | A single transaction of 50,000 discoveries and 50,000 link rows | How long the process is held; WAL growth. |
-| 8 | The 60-second checkpoint and the `RESTART` at 64 MiB | Reader blocked for at most a second. |
-| 9 | `quick_check` after a run that died | Time on the full-size database. |
-| 10 | The schema of section 4 in place of the baseline | Insert rate, file size, and the time of a head query and a claim. The differences are listed under "Decisions made here", item 1. |
+Two things keep it small. Readers obey the rules of section 11, so a moment without a reader comes many times a second. And the writer obeys the rule below, so that a reader that breaks those rules, or a program that Slurpo does not know, can slow a run down or stop it, but can never fill the disk.
+
+**The measure** is the size of the file `crawl.db-wal`, read with one `stat` call. `walCheck()` reads it at most once a second, and between two readings answers what it answered last. The engine calls `walCheck()` after every unit of work that writes: each answer in the crawl loop, each row of the work list when links are decided again, each document whose links are read again, and each document of the localize pass.
+
+| The file is | `level` | What the store does in `walCheck` | What the engine does |
+|---|---|---|---|
+| At most 128 MiB (134,217,728 bytes) | `ok` | Nothing. | Goes on. |
+| Above 128 MiB, at most 512 MiB | `soft` | `wal_checkpoint(TRUNCATE)` with a busy timeout of 100 ms. If no reader is in the way the file is cut to nothing. If one is, the call gives up after 100 ms and is tried again at the next reading, a second later. | Goes on. The writer loses at most a tenth of its time to these tries. |
+| Above 512 MiB (536,870,912 bytes) | `hard` | `wal_checkpoint(TRUNCATE)` with a busy timeout of 1 s, at every reading. | **Takes no new URL** and starts no new document. Fetch jobs in flight finish and are recorded. It sends one `store` event that says why it is waiting (`engine.md`, section 4.5), sleeps a second, and asks again. |
+| Back at or below 128 MiB | `ok` | – | Goes on, and sends a `store` event that says how long it waited. |
+| Still above 512 MiB after 10 minutes of waiting | `hard` | – | Gives up with `StoreWalError`: the fetch jobs are given back with `release`, the run ends with `endRun({ outcome: "failed", crawlFinished: false })`, and the command exits with 1. The message gives the size and says that another program holds `crawl.db` open. |
+
+After a truncating checkpoint that succeeds the file is empty, so "back under the limit" is seen at the next reading. `level` is judged from the size after the try.
+
+**Why these numbers.** All figures are E5's.
+
+| Number | Reason |
+|---|---|
+| 128 MiB | It must lie above every size a healthy run reaches, or the writer would checkpoint for nothing. Those sizes are: 20.3 MB with the writer alone; 67.1 MB, the size `journal_size_limit` leaves the file at after it once grew; 73.9 MB after one sitemap of 50,000 new URLs, the largest single transaction; and 101 MB, the most seen at a crawl's pace beside a reader that never rests. E5's own trial used 70 MB, just above the resting size of 67.1 MB, and so fired 103 times in 150 s. |
+| 512 MiB | Four times the soft limit. At 20 saves a second the WAL grows by about 2.4 MB a second (30 frames of 4 KiB a save), so the way from 128 to 512 MiB takes about 160 s and 160 tries; at 256 saves a second, the most the frontier can ask for, 12 s. With a size rule looked at after every URL, E5 held the file to 108 to 199 MB even at full speed beside a reader that never rests. So 512 MiB is reached only when something truly holds a read transaction open. |
+| What the disk can lose | 512 MiB (537 MB), plus what is written between two readings a second apart (2.4 MB at 20 saves a second, 31 MB at 256), plus what the jobs in flight still write: about 0.12 MB for a page, 73.9 MB for the largest sitemap. About 650 MB in all, where E5 saw 4 to 12 GB without the rule. |
+| 100 ms at `soft` | A try that waits blocks the whole process. In a check on the development Mac, a truncating checkpoint with a 1 s timeout beside a held read transaction came back busy after 1.1 s every time, so with a try each second the writer barely moved. E5 saw the same as writer stalls of up to 1.19 s and a save rate of 96 to 352 a second. At `soft` the crawl should go on, so the wait is a tenth of that. |
+| 1 s at `hard` | The engine is waiting anyway, and a longer wait catches a short gap between two reads. One second is the timeout E5 measured; a longer one would keep the process deaf to a stop signal. |
+| 10 minutes | A reader that obeys section 11 holds nothing for longer than a second. Copying a database of 500 MB with a backup tool takes seconds. Ten minutes is 600 tries. Waiting longer would only hide a stuck program from a run that nobody is watching. Nothing is lost by giving up: every row is true, and the next run continues. |
+
+In the same check, the first try after the reader let go succeeded and left a file of 0 bytes.
+
+This rule was chosen from E5's tables and from that one check of its mechanics. It was not run as a whole. Mark 11 below makes the nightly benchmark do that.
+
+### Decision D5 after E5
+
+Decision D5 of the plan stands: Slurpo keeps `node:sqlite` and does not switch to `better-sqlite3`. Decided by the lead architect on 29 December 2026.
+
+- E5's pass mark of 5,000 URL inserts a second was a stand-in for "the binding is fast enough", set with batched writes in mind. In batches the baseline passes it (5,960).
+- This design writes one transaction per answer, for crash safety, and reaches 1,346 URL inserts and 1,077 saves a second.
+- A crawl needs about 20 saves a second for 20 hosts, and 256 for the most hosts the frontier holds open.
+- The costs E5 isolated are the transactions and `checkpoint_fullfsync`. Another binding to the same SQLite would pay both. `better-sqlite3` was not measured.
+- **It is looked at again if a real crawl is bound by the store:** when the number of hosts with work times `connections` comes near 500 saves a second.
+
+### What E5 confirmed
+
+The ten values this document chose before E5 had numbers for them. `docs/experiments/e5.md` has the full tables.
+
+| # | Value or change | Verdict | Measured |
+|---|---|---|---|
+| 1 | `synchronous = NORMAL` | Confirmed for a killed process. | 20 kills on this schema: 0 of 19,101 saved URLs lost, `integrity_check` and `quick_check` `ok` every time. |
+| 2 | `cache_size` 64 MiB | Confirmed. | Lookups at most 0.142 ms at the 99th percentile. Writer peak 312 MB. |
+| 3 | `wal_autocheckpoint` 1000, `journal_size_limit` 64 MiB | Confirmed. They do not bound the WAL while a reader holds on. | WAL at most 20.3 MB over the full build. |
+| 4 | `checkpoint_fullfsync = ON` | Confirmed for a polite crawl. "A few checkpoints a minute" was wrong and is corrected above. | 9 to 36 ms a checkpoint; one about every 2 s at 20 saves a second. |
+| 5 | `busy_timeout` 5000 ms | Confirmed. | No busy error in any run. |
+| 6 | One transaction per answer, three per URL, none across URLs | Kept. It does not reach E5's mark of 5,000 inserts, which no longer applies: see "Decision D5 after E5" and mark 7 below. | 1,346 URL inserts and 1,077 saves a second. |
+| 7 | One transaction of 50,000 discoveries and 50,000 link rows | Confirmed. | 1.30 to 1.42 s all new, 0.60 to 0.63 s all known. WAL 73.9 MB. |
+| 8 | The 60-second checkpoint and `RESTART` over 64 MiB | Confirmed at a crawl's pace, not as a bound. Replaced by "Keeping the WAL small". The old text said `RESTART` makes readers wait; it is the writer that waits, up to about 1.15 s. | At 20 saves a second: WAL at most 20 MB, longest read 549 ms. At full speed: 590 MB, and up to 12,256 MB with long reads. |
+| 9 | `quick_check` after a run that died | Confirmed. | 0.84 to 0.99 s on the full database. |
+| 10 | The schema of section 4 | Confirmed, with a lower insert rate than the baseline. | Head query 0.0021 ms, claim with 20 ready hosts 0.045 ms (medians). File 472 MB against 396 MB. |
+
+### Marks the store must meet
+
+These replace the pass marks of E5 in the plan, which were set before the design. They are a **nightly benchmark** of work package 4 (`engine.md`, section 5), not unit tests: they need E5's data (500,000 URLs on 20 hosts, 5 million links, 100,000 URLs waiting) and minutes to run. `experiments/e5/` has the scripts to start from. A mark that fails on the nightly runner is a finding to look at, with the machine's load in mind, not a broken build.
+
+| # | Mark | Value | E5, or the check named |
+|---|---|---|---|
+| 1 | A lookup by `url`, by `id` and by folded path, 99th percentile | Under 1 ms | 0.054, 0.0093 and 0.142 ms |
+| 2 | The head of one host's queue, median | Under 0.02 ms | 0.0021 ms |
+| 3 | A claim with 20 ready hosts, median and 99th percentile | Under 0.25 ms and under 2 ms | 0.045 and 0.24 ms |
+| 4 | A page of 1,000 rows of the file index, with nothing localised, with half, and with everything; median and 99th percentile in each | Under 10 ms and under 50 ms | 1.3 to 1.5 ms and at most 2.0 ms (section 13). Before the fix: 42 ms at the median with nothing localised. |
+| 5 | `counts()`, with 100,000 URLs waiting; median | Under 10 ms | 0.004 ms for the ten rows (section 11), and 2.5 ms to count the waiting URLs in `urls_due` (4.1 ms at the 99th percentile). By a scan it was 91 ms. |
+| 6 | Any reader call while the writer saves 20 URLs a second: lookups, links out of a page, pages of files, `counts()`, and pages of `urls` with a filter, by a reader that never rests | None over 1 s | Longest read 549 ms |
+| 7 | The save rate of the store alone, in the full pattern: claim, path, and save with links and their targets | At least 512 saves a second | 1,077. The floor is twice the 256 saves a second that the fullest frontier can ask for, and E5's figure is twice the floor. |
+| 8 | One transaction for a sitemap of 50,000 new URLs | Under 3 s | 1.30 to 1.42 s |
+| 9 | `quick_check` on the full database | Under 3 s | 0.84 to 0.99 s |
+| 10 | Peak memory of the writer | Under 400 MB | 312 to 333 MB |
+| 11 | The WAL rule, beside a reader that holds a read transaction for 60 s while the writer runs at full speed | The file never passes 768 MiB: the hard limit, and one second of writing at full speed, which is about 130 MB. The engine stops taking URLs, sends the event, and goes on within 5 s of the reader letting go. With a reader that never lets go and a give-up time shortened for the test, the run ends with `StoreWalError` and `checkIntegrity` finds nothing. | Not measured as a rule. Without it: 4,070 to 5,448 MB after 20 s. |
+| 12 | `kill -9` at a random moment, 40 times | `integrity_check` is `ok`, no recorded save is lost, `counts` equal a scan | 80 kills, nothing lost |
+
+### What E5 did not measure
+
+Package 4's tests and this benchmark should not take these as covered.
+
+| Not measured | What it means |
+|---|---|
+| The `basis` check in `save` | One more read of the row inside the save. E5's saves did not make it. |
+| Reads of the raw store, link extraction, and files on disk | E5's writer made its data in memory. A real save also writes a part file, renames it, and for a document reads the blob back and parses it. Mark 7 is the store's share alone. |
+| `moves` and `claimPaths` with a collision | Every path in E5 was free. |
+| Deciding again: `redo`, `resetPositions`, `recordLinks` | The walk after a change of settings touches every row. Its time on 500,000 URLs is not known. |
+| The three additions made after E5 | `urls_files`, `counts` and the WAL rule. Each has a small check on the development Mac, described in sections 11, 13 and here. None ran inside E5's full pattern or beside its readers. |
+| More than one fetch job | E5's writer did one URL at a time. Jobs do not write at the same moment, but their transactions interleave. |
+| Power loss, and a crash of the operating system | `kill -9` leaves the operating system running. Section 10's check of recent copies is untested against a real power cut. |
+| Windows and Linux | One machine, macOS on APFS, a disk that was 99% full. `checkpoint_fullfsync` does nothing outside macOS, so rates there will differ, most likely upwards. |
+| A cold file cache | Every file was in the operating system's cache. Opening, `quick_check` and the first lookups on a cold database of 500 MB are not known. |
+| `better-sqlite3` | Not installed, not measured. |
+| Spread between runs | Most configurations ran once, on a machine with other work. Figures can differ by tens of per cent. |
 
 ## 15. Schema version and migration
 
@@ -1334,7 +1506,7 @@ Each line is an added column, value, table or view. None changes a column of sec
 
 | Addition | For |
 |---|---|
-| State 9, `gone` | A URL that held a copy and now answers 404 or 410. The copy and the path stay until `prune` removes the file. |
+| State 9, `gone` | A URL that held a copy and now answers 404 or 410. The copy and the path stay until `prune` removes the file. The migration adds a row `gone` to `counts`. |
 | `urls.checked_at` | When the server last answered for this URL, a 304 included. `revisit` ages count from it. |
 | `urls.checked_run`, `urls.changed_run`, `urls.first_run` | The run that last got an answer, the run that last replaced the copy, and the run that made the first copy. |
 | `urls.gone_runs` | Runs in a row that answered 404 or 410. `prune` deletes at 2. |
@@ -1371,7 +1543,8 @@ What phase 3 can rely on from version 1:
 | Phase 5 risk: locks on a network drive, with the host name as the safeguard. | The state folder must be on a local disk. | Decision D5 chose WAL mode, which does not work on a network share. |
 | `raw/` holds HTML and CSS "exactly as the server sent them". | The body after `Content-Encoding` is undone, otherwise untouched. | Section 8. Compressed bytes can differ while the content is the same. |
 | "The choice is recorded in the database so it never changes." | A path can change until a crawl has finished, as `naming.md` decided. The store supplies the pending moves that make such a change safe. | See `naming.md`, "Departures from the plan". |
-| E5 measures the baseline schema. | The schema differs (decision 1 below). | E5 should be run again on it. |
+| E5 measures the baseline schema. | The schema differs (decision 1 below). | E5 was run on both. Its figures for this schema are in section 14. |
+| E5's pass: at least 5,000 URL inserts a second, or else use `better-sqlite3`. | 1,346 a second in this design. `node:sqlite` stays. The marks of section 14 take the place of E5's. | Section 14, "Decision D5 after E5". The plan records it. |
 
 The first two rows were accepted in the review of the four specifications, and `docs/plan.md` now says the same. They stay here as the record of why.
 
@@ -1409,6 +1582,7 @@ Provisional paths and file moves were weighed as the costly part. They cost the 
    - `links` gained `flags`, and its `kind` column is named `code`.
    - New tables `meta`, `runs`, `hosts`, `robots`, `paths`, `moves`, and the view `files`.
    - All tables are `STRICT`.
+   - Added after E5, and so not in its runs: the table `counts`, the index `urls_files`, and the view `files` reading through that index.
 2. **`state` and `due` are two columns** (section 5), and the copy columns change only when a new copy is in place.
 3. **Hashes are of the content-decoded body** (section 8).
 4. **One transaction per answer, with its links and discoveries, and none across URLs** (sections 9 and 14).
@@ -1427,6 +1601,11 @@ Provisional paths and file moves were weighed as the costly part. They cost the 
 17. **No foreign keys and no index on `state`.**
 18. **Readers that find an older schema migrate it themselves if no writer is running** (section 15).
 19. **Stylesheets count as assets for `revisit`** (section 16).
+20. **`node:sqlite` stays after E5** (section 14, "Decision D5 after E5"). One transaction per answer is kept at 1,077 saves a second, because a crawl needs 20 to 256.
+21. **The WAL is bounded by a rule of the writer, not by a setting**: a soft limit of 128 MiB, a hard limit of 512 MiB at which the engine takes no new URL, and an end after ten minutes (section 14).
+22. **Every reader obeys six rules** (section 11): no read transaction across calls, no iterator, pages of at most 1,000 rows by key, three kinds of statement, a rest of 10 ms in a loop, counts from the table.
+23. **Counts by state are kept in a table**, written in the transaction of each change, and not scanned (section 11).
+24. **The file index has a partial index of its own**, `urls_files`, so a page costs the same whatever is localised (section 13).
 
 ## What this specification assumes about the others
 
