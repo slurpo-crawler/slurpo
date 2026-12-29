@@ -1,0 +1,10 @@
+# Invalid on purpose: connections must be a whole number.
+version: 1
+
+defaults:
+  connections: many
+
+sites:
+  docs:
+    start_urls:
+      - https://docs.example.com/

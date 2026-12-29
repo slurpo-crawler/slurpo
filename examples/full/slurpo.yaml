@@ -1,0 +1,112 @@
+# yaml-language-server: $schema=.slurpo/project-v1.schema.json
+version: 1
+
+defaults:                          # apply to every site unless the site overrides them
+  user_agent: "Slurpo/1 (+https://example.org/about-this-mirror)"
+  connections: 4                   # across the whole site
+  per_host: { connections: 2, delay: 500ms, jitter: 50% }
+  timeout: 60s
+  attempts: 3
+  robots: obey                     # obey | pages-only | ignore
+  refetch: if-changed              # never | always | if-changed
+  log: [errors, warnings, summary] # also: media-types, history
+
+presets:                           # named groups of settings a site can reuse
+  wordpress:
+    sitemaps: true
+    rules:
+      - exclude: { regex: '/wp-(admin|login|json)\b' }
+      - exclude: { regex: '[?&](replytocom|share)=' }
+      - exclude: { prefix: 'https://docs.example.com/feed/' }
+
+sites:
+  docs:
+    use: [wordpress]
+    start_urls:
+      - https://docs.example.com/
+    output: mirrors/docs
+    scope: host                    # host | subdomains | directory | any | rules-only
+    assets: anywhere               # in-scope | anywhere
+    max_depth: 8                   # start URLs are depth 0
+    limits: { max_files: 50000, max_file_size: 50MB }
+    rules:                         # first match wins; preset rules come first
+      - exclude: { regex: '/logout\b' }
+      - include: { prefix: 'https://cdn.example.com/docs/' }
+    revisit: { pages: 7d, assets: never }
+    prune: false                   # true deletes local files whose pages have gone
+    render:                        # load matching pages in a browser
+      mode: browser                # http | browser
+      only:
+        - { regex: '/chapter/' }
+      viewport: 1280x800
+      save_delay: 1s
+      materialize: [canvas, blob]  # save drawn or in-memory images as files
+      scripts: remove              # keep | remove, in the saved page
+    auth:
+      session: docs                # captured once with `slurpo login docs`
+    attach:                        # link tool results into pages when localizing
+      - { from: ocr, as: text-after-image }
+      - { from: narrate, as: audio-player, position: top }
+
+  private-copy:
+    start_urls: [https://copy.example.net/]
+    output: mirrors/private-copy
+    auth:
+      basic:
+        username: ${env:COPY_USER}
+        password: ${env:COPY_PASSWORD}
+
+tools:                             # programs you install yourself, plus built-ins
+  shots:
+    builtin: screenshot
+    options: { full_page: true, format: png, viewport: 1280x800 }
+    select: { media_type: [text/html] }
+    output: "{path}.png"
+  thumbs:
+    command: [magick, "{input}", -thumbnail, 400x, "{output}"]
+    select: { media_type: [image/png, image/jpeg, image/webp], min_size: 20KB }
+    output: "{path}.thumb.jpg"
+    concurrency: 4
+  ocr:
+    command: [tesseract, "{input}", "{output_base}", -l, vie+eng, txt]
+    version_command: [tesseract, --version]
+    select: { media_type: [image/png, image/jpeg], path: "**/_generated/**" }
+    output: "{path}.txt"
+    concurrency: 2
+    timeout: 2m
+  page-text:
+    builtin: text
+    select: { media_type: [text/html] }
+    output: "{path}.txt"
+  narrate:
+    command: [./scripts/narrate.sh, "{input}", "{output}"]
+    output: "{path}.m4a"
+    concurrency: 1
+    timeout: 10m                   # per file
+    max_items: 200                 # per run
+
+routines:
+  nightly:
+    lock: mirrors                  # routines that share a lock never overlap
+    lock_wait: 30m
+    timeout: 6h
+    steps:                         # run in order; stop at the first failure
+      - { id: docs, mirror: docs }
+      - { id: shots, process: shots, input: docs }
+      - { id: thumbs, process: thumbs, input: shots }
+      - { id: ocr, process: ocr, input: docs }
+      - { id: text, process: page-text, input: docs }
+      - { id: audio, process: narrate, input: text }
+      - { id: pages, localize: docs }
+      - id: publish
+        run: [./scripts/publish.sh, "{project_dir}/mirrors/docs"]
+        if: "changed(docs)"
+        timeout: 10m
+      - { wait: 30s }
+      - { id: copy, mirror: private-copy, continue_on_error: true }
+    finally:                       # always runs, even after a failure
+      - { run: [./scripts/notify.sh, "{status}"] }
+
+schedules:
+  nightly-3am: { routine: nightly, cron: "17 3 * * *", missed: run_once }
+  at-login: { routine: nightly, trigger: login, delay: 5m }

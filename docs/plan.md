@@ -72,11 +72,11 @@ The real addresses are in `experiments/sites.local.yaml`, which is listed in `.g
 
 | Site | What it is | What makes it hard |
 |---|---|---|
-| A | WordPress story site, Vietnamese, behind Cloudflare. Its sitemap index lists 48 sitemap files, 35 of them for chapters at 1,000 URLs each, so about 40,000 pages. | The owner reports that JavaScript turns part of each article into images, which then need Vietnamese OCR. One sampled chapter page showed no such step in its static HTML, so the mechanism is still unknown (experiment E2). The page loads Cloudflare's JavaScript bot-detection script. |
-| B | A static copy of site A on Cloudflare Workers. | Every request, including `robots.txt`, returns 401 with `WWW-Authenticate: Basic`. It is the test case for password-prompt login. |
-| C | Custom story site (not WordPress), behind Cloudflare. | `robots.txt` disallows its search and `/api/` paths, so parts of it may load data by JavaScript. |
-| D | WordPress with the Madara theme, behind Cloudflare. | 25 external scripts, lazy-loaded images (`data-src`, `srcset`) and `admin-ajax` calls. |
-| E | WordPress on nginx, no Cloudflare. | `robots.txt` has wildcard rules (`*?replytocom`, `/*.js$`), which tests the robots parser. |
+| A | WordPress story site, Vietnamese, behind Cloudflare. Its sitemap index lists 48 sitemap files, 35 of them for chapters at 1,000 URLs each, so about 40,000 pages. | It rate-limits: Cloudflare answered 429 after 12 pages at one request per second, and nothing at one request every 3 seconds (E1). `robots.txt` disallows `/wp-includes/`, where its jQuery lives. The owner reports that JavaScript turns part of each article into images, which then need Vietnamese OCR. E2 could not reproduce this: on 24 story pages and 9 loads in Chrome the article was ordinary text, so the plan treats site A as a plain-text site until the owner names a page that shows it. The page loads Cloudflare's JavaScript bot-detection script. |
+| B | A static copy of site A on Cloudflare Workers. It is partial: 8 of 20 sampled site A stories exist on it, with identical text (E2). | Every request, including `robots.txt`, returns 401 with `WWW-Authenticate: Basic`. It is the test case for password-prompt login. It links to `/index.html` where the home page is `/`. |
+| C | Custom story site (not WordPress), behind Cloudflare. | `robots.txt` disallows its search and `/api/` paths, so parts of it may load data by JavaScript. It answered every Wget request with status 520 and the E1 spike's with 200. |
+| D | WordPress with the Madara theme, behind Cloudflare. | 25 external scripts, lazy-loaded images (`data-src`, `srcset`) and `admin-ajax` calls. `robots.txt` disallows `/wp-includes/`, which holds 11 scripts its pages need. |
+| E | WordPress on nginx, no Cloudflare. On 24 December 2026 its story section returned 404; what remains is a blog (E1). | `robots.txt` has wildcard rules (`Disallow: *?replytocom`, `Allow: /*.js$`), which tests the robots parser. Its home page keeps old story links inside an HTML comment. |
 
 All four public sites answered a plain request with status 200 and no challenge page. Three have sitemap indexes. None is a single-page JavaScript application. So the first job is a solid plain-HTTP crawler that handles tens of thousands of pages and updates cheaply. Browser rendering is needed for parts of pages, not for whole sites.
 
@@ -230,10 +230,11 @@ Each decision has its reason and the strongest alternative. "Changes if" says wh
 | D14 | Distribution order: npm package, Docker images, GitHub Action, then the desktop app as the no-Node install. A single-file CLI binary only if E3 succeeds. | Section 2. | Bun or Deno compiled binaries. | E3 shows a working single binary on all three systems. |
 | D15 | The desktop app is an Electron shell around a local web UI. It talks to the core only through the control API and bundles its own Node runtime. | Electron bundles the same Node version, is MIT, signs and notarises, and gives one UI for the app window and for `slurpo ui` in a browser. | Tauri 2 with a Node sidecar: smaller, but needs Rust and a compiled Node binary, which D14 shows is fragile. | The single-binary route becomes solid and app size matters. |
 | D16 | Apache-2.0 open core, contributions under the Developer Certificate of Origin, Pro code in a separate private repository, "Slurpo" name kept as a trademark. | Revenue is planned from services, which a permissive core does not undercut. Apache-2.0 allows reuse of MIT and Apache code and has a patent grant. | AGPL-3.0 core plus a contributor licence agreement and a commercial licence, which stops others selling a hosted fork. | The owner decides competitors hosting Slurpo is the main business risk. This must be settled before the first outside contribution is merged. |
-| D17 | Default behaviour is polite: honest user agent, `robots.txt` obeyed, 2 connections and a 500 ms delay per host, automatic back-off on 429 and 503. | Three target sites sit behind Cloudflare bot detection. A mirror that gets blocked is worth nothing. | SiteSucker's defaults (6 connections, no delay). | – |
+| D17 | Default behaviour is polite: honest user agent, `robots.txt` obeyed, 1 connection and a 1 s delay per host, automatic back-off on 429 and 503. After a back-off the host keeps the slower pace for the rest of the run and the next runs. **Changed on 24 December 2026 after E1:** it was 2 connections and a 500 ms delay. Site A answered 429 after 12 pages at one request per second, so the old default (two requests a second) would have been blocked sooner. Site A itself needs `per_host: { connections: 1, delay: 3s }`. | Three target sites sit behind Cloudflare bot detection. A mirror that gets blocked is worth nothing. | SiteSucker's defaults (6 connections, no delay). | Another target site rate-limits at one request per second. Then the default delay rises again. |
 | D18 | Old pages are not refetched on every run. Listing pages and sitemaps are refetched; other pages are revisited when their sitemap date changes or after `revisit.pages`. | WordPress pages rarely send usable validators, so "if changed" alone would refetch 40,000 pages a night on site A. | Conditional requests for everything on every run. | E1 shows the target sites do send reliable validators. |
 | D19 | Tests use only a local test website. The HTTP client refuses non-loopback addresses when `SLURPO_TEST_OFFLINE=1`, which the test runner always sets. | "Tests never hit real sites" is enforced by code, not by habit. | Recorded HTTP fixtures. | – |
 | D20 | No bot-protection evasion (section 1). | It is the line between an archiver and an attack tool, and it keeps the project publishable. | – | – |
+| D21 | `robots` has three values: `obey` (the default), `pages-only` and `ignore`. With `pages-only`, `robots.txt` is checked for pages and followed links but not for a file fetched only because a page needs it to display. Rules addressed to `Slurpo` by name are obeyed in every mode. **Added on 24 December 2026 after E1, by the owner's choice.** | Sites A and D disallow `/wp-includes/`, so an obedient crawl leaves out jQuery and pages throw script errors offline (321 on site D's 23 sample pages). A browser fetches those files for every visitor. The default stays strict, so nothing is loosened unless the user asks. | Apply `robots.txt` to pages only by default. | Users set `pages-only` on most sites. Then it becomes the default. |
 
 ## 5. Project file format
 
@@ -259,7 +260,7 @@ For every URL found, the first rule that applies wins:
 4. A URL that a page needs in order to display (image, stylesheet, font, script, media) is allowed when `assets: anywhere`.
 5. Anything else is blocked.
 
-An allowed URL must still pass `robots.txt` (unless `robots: ignore`), the limits and the file-type filter. A redirect is followed only if its target is allowed, except from a start URL, whose redirect target (for example `www.` or `https`) is treated as part of the site.
+An allowed URL must still pass `robots.txt` (unless `robots: ignore`), the limits and the file-type filter. With `robots: pages-only`, a URL fetched only because a page needs it to display (the kinds in rule 4) skips the `robots.txt` check; pages and followed links are still checked (D21). A redirect is followed only if its target is allowed, except from a start URL, whose redirect target (for example `www.` or `https`) is treated as part of the site.
 
 `scope` values: `host` (the start URL's host, with and without `www.`, over http and https), `subdomains` (the registrable domain and everything under it, using the public suffix list), `directory` (the start URL's folder and below), `any` (no limit; needs `max_depth` or `limits.max_files` or validation fails), `rules-only` (only what `rules` include).
 
@@ -277,7 +278,7 @@ defaults:                          # apply to every site unless the site overrid
   per_host: { connections: 2, delay: 500ms, jitter: 50% }
   timeout: 60s
   attempts: 3
-  robots: obey                     # obey | ignore
+  robots: obey                     # obey | pages-only | ignore
   refetch: if-changed              # never | always | if-changed
   log: [errors, warnings, summary] # also: media-types, history
 
@@ -390,7 +391,7 @@ schedules:
 | `defaults` | any site key | Values every site starts from. Order of precedence: built-in defaults, `defaults`, presets in `use` order, the site itself. `slurpo config show --resolved` prints the result. |
 | `presets` | name → site keys | Reusable groups. Lists such as `rules` are joined, preset first. |
 | `sites.<name>` | `start_urls`, `output`, `scope`, `assets`, `rules`, `max_depth`, `limits` | What to fetch and where to put it. A start URL may be a local file of links (`file:` path). |
-| | `user_agent`, `connections`, `per_host`, `timeout`, `attempts`, `robots`, `nofollow` | How to ask. `per_host.delay` is the gap between requests to one host; a longer `Crawl-delay` or `Retry-After` wins. |
+| | `user_agent`, `connections`, `per_host`, `timeout`, `attempts`, `robots`, `nofollow` | How to ask. `per_host.delay` is the gap between requests to one host; a longer `Crawl-delay` or `Retry-After` wins. `robots` is `obey`, `pages-only` or `ignore` (D21). |
 | | `refetch`, `revisit`, `prune`, `sitemaps`, `ambiguous_as_folder` | How to update, and one naming choice. `refetch: never` fetches only missing files, `always` refetches everything, `if-changed` uses validators and the `revisit` ages. |
 | | `render` | Browser rendering: `mode`, `only`, `viewport`, `save_delay`, `script` (a file injected into each page), `materialize`, `scripts`. |
 | | `auth` | One of `basic`, `headers`, `cookies_file`, `session`. |
@@ -469,6 +470,7 @@ Anything marked **needs the owner's OK** installs software or runs a downloaded 
   - More than 1% of sampled pages cannot be rewritten by splicing (broken markup): the localizer parses and re-serialises those pages instead.
   - Pages send reliable validators: relax D18 so `if-changed` checks every page.
   - A site challenges or rate-limits at one request per second: lower the defaults in D17, and record that site as not suitable for unattended mirroring. No evasion is added.
+- **Result (24 December 2026, `docs/experiments/e1.md`).** The last outcome applied, for site A: D17 was lowered. Site A can be mirrored unattended only at about one request every 3 seconds. The other three outcomes did not apply: the spike matched Wget on A, B and E and beat it on D (17 broken images against 190); 0 of 108 pages broke under splicing; no page sent validators. D2 and D18 stand. The SiteSucker baseline was not run.
 
 ### E2. Image text on site A, and Vietnamese OCR
 
@@ -481,6 +483,7 @@ Anything marked **needs the owner's OK** installs software or runs a downloaded 
   - Text is drawn on canvas or held in blobs: `materialize` is required in phase 4, as planned.
   - The trick is a font or CSS, not images: OCR is the wrong tool; add a page transform in phase 9 and tell the owner.
   - The error rate is above about 2% of characters: phase 7 defaults to showing text beside the image, not replacing it, and the recipe adds upscaling or a different engine.
+- **Result (24 December 2026, `docs/experiments/e2.md`).** No image text was found on site A: articles are ordinary text in the HTML and in Chrome. The first outcome applies as the nearest case, so site A needs no browser and `materialize` is no longer needed for any target site. Site B holds the same text for the chapters it has. On text drawn like site A's, Tesseract with Vietnamese data got 0.09% of characters wrong and macOS's recognition 0.61%, so the 2% outcome did not apply. The owner is asked to name a page where image text appears.
 
 ### E3. Packaging
 
@@ -596,7 +599,7 @@ Phase 8 can move ahead of phase 6 if unattended runs matter sooner than processi
 **Scope**
 - HTTP client on `undici`: per-host connection limit and delay, manual redirect handling, timeouts, retries (timeouts, connection errors, 429, 502, 503, 504), streaming to disk, size limits, character-set detection.
 - URL normalising and the decision order of section 5: rules, scope, assets.
-- `robots.txt`, the robots meta tag, `X-Robots-Tag` and `rel="nofollow"`.
+- `robots.txt`, the robots meta tag, `X-Robots-Tag` and `rel="nofollow"`, with the three `robots` values of D21.
 - Sitemap seeding from `robots.txt` and `sitemaps: true`, including sitemap index files.
 - Link extraction from HTML (SiteSucker's tag list, `srcset`, `data-src`, `data-srcset`, inline `style`, meta refresh, `<base>`) and CSS (`url()`, `@import`).
 - The state store and the store of original HTML and CSS.
@@ -629,7 +632,8 @@ Phase 8 can move ahead of phase 6 if unattended runs matter sooner than processi
 - `npm test` passes the golden-mirror tests for all scenarios above on all three systems, and the produced trees are identical across systems.
 - For every scenario, a test serves the mirror with `slurpo serve`, reads every HTML and CSS file and asserts that every local link resolves and that no link to a saved URL still points at the test website.
 - Scenario `big` (5,000 generated pages): the test kills the process with `kill -9` after two seconds and runs it again. The final tree equals the uninterrupted golden tree, and the test website's request log shows no URL fetched twice.
-- Under default settings the request log shows at most two concurrent connections per host and gaps of at least 450 ms, and zero requests to paths disallowed by `robots.txt`.
+- Under default settings the request log shows one connection per host at a time and gaps of at least 900 ms, and zero requests to paths disallowed by `robots.txt`. (Changed with D17 after E1.)
+- Scenario `robots` with `robots: pages-only`: the request log shows the script under a disallowed path that a page needs, shows no disallowed page, and shows neither once a rule names `Slurpo`. With `robots: obey` the script is not requested.
 - Scenario `names` (URLs containing `CON`, `a:b`, trailing dots, 300-character names, names differing only by case): every file exists on the Windows runner.
 - Scenario `auth-basic`: with `${env:…}` credentials set, the mirror completes; without them the run exits 5.
 - `slurpo mirror docs --dry-run` prints, for the start URLs and their direct links, whether each is allowed and which rule decided, and makes no request beyond those pages.
@@ -647,11 +651,11 @@ Phase 8 can move ahead of phase 6 if unattended runs matter sooner than processi
 - Counts of new, changed, unchanged, gone and failed URLs per run. These feed `changed(<step>)` in routines.
 - `prune: true`: a local file is deleted only after its URL returned 404 or 410 on two runs in a row, and never when more than 20% of a site would go, unless `--force-prune`.
 - URLs that failed last time are tried again each run, and a successful retry replaces any saved error page. `--refetch` forces chosen URLs.
-- Back-off on 429, 502, 503 and 202 with `Retry-After`, and `Crawl-delay` from `robots.txt`. Each delay event says what caused it.
+- Back-off on 429, 502, 503 and 202 with `Retry-After`, and `Crawl-delay` from `robots.txt`. Each delay event says what caused it. The next request to that host waits for `Retry-After`, not for the normal delay. The host's delay is then doubled, kept for the rest of the run and stored, so the next run starts at the slower pace. (Added after E1: three quick 429s in a row are what stopped the spike on site A.)
 - Challenge detection (for example the `cf-mitigated: challenge` header): mark blocked, stop the site after five in a row, exit 5.
 - `limits.max_error_rate` and exit code 3.
 - Run records and logs for `mirror`, with the log kinds of section 5.
-- `slurpo report`, with `--files` to list each saved file and its URL, and with suggestions: asset hosts that were skipped, links blocked by robots or nofollow, pages that look empty without JavaScript.
+- `slurpo report`, with `--files` to list each saved file and its URL, and with suggestions: asset hosts that were skipped, links blocked by robots or nofollow, files that pages need but `robots.txt` kept out (naming `robots: pages-only` as the setting that fetches them), pages that look empty without JavaScript.
 - A control channel (Unix socket, or named pipe on Windows) in the state folder, and `slurpo ctl` and `slurpo status`.
 - Incremental localizing: only pages whose own content or link targets changed are rewritten.
 - Every file write is temp-file-then-rename. One lock per site.
@@ -683,7 +687,7 @@ Phase 8 can move ahead of phase 6 if unattended runs matter sooner than processi
 
 ### Phase 4. Browser rendering, logins and screenshots
 
-**You can use:** mirrors of pages that need JavaScript, sites behind a login form, and `slurpo tool screenshot` and `slurpo tool pdf`. On site A, text that scripts draw as images is saved as image files ready for OCR.
+**You can use:** mirrors of pages that need JavaScript, sites behind a login form, and `slurpo tool screenshot` and `slurpo tool pdf`. Text that scripts draw as images is saved as image files ready for OCR. (E2 found no such text on site A, so this is proved on the `js` scenario only, and `materialize` can be built last in this phase.)
 
 **Scope**
 - `slurpo browser check|install`. An installed Chrome or Edge is preferred; a download happens only on request.
@@ -705,7 +709,7 @@ Phase 8 can move ahead of phase 6 if unattended runs matter sooner than processi
 2. Write `docs/spec/rendering.md`: page life cycle, what is saved, materialize rules, cookie sharing, the message API.
 3. Implement the renderer, materialize, request recording and store-backed answers, sessions, then the two tools.
 4. Add scenarios `js` (content inserted by script, lazy images, text drawn on canvas, a blob image) and `auth-form` (login form, session cookie, logout link, expiry).
-5. Manual run on twenty chapters of site A.
+5. Manual run on twenty chapters of site A, only if the owner has named a page where text appears as an image (E2 found none). Otherwise the manual run uses sites C and D with `render.mode: browser`.
 
 **Risks**
 - Saved pages may behave differently offline whichever way scripts are handled. Mitigation: E6, and a per-site choice.
@@ -722,7 +726,7 @@ Phase 8 can move ahead of phase 6 if unattended runs matter sooner than processi
 - The request log shows each sub-resource fetched from the test website at most once per run.
 - `slurpo tool screenshot --input <mirrored page> --output out.png` writes a PNG of the requested width; `slurpo tool pdf` writes a PDF with at least one page.
 - Without Playwright installed, mirroring a site that asks for the browser exits 6 and names the command to run.
-- The manual write-up for site A shows the generated image files for the sampled chapters.
+- The manual write-up shows the rendered pages for the sampled chapters and, if a page with image text was named, its generated image files.
 
 **Model:** Fable 5.2.
 
@@ -846,7 +850,7 @@ Phase 8 can move ahead of phase 6 if unattended runs matter sooner than processi
 - OCR output containing `<script>` appears as visible text, not as an element.
 - The audio element's file exists inside the mirror, and the offline link check of phase 2 passes.
 - Changing one image causes only its page to be rebuilt.
-- Manual: a sample chapter of site A reads as continuous text offline.
+- Manual: a sample chapter of site A reads as continuous text offline. (After E2 this already holds without `attach`; the check needs a page with image text to mean anything.)
 
 **Model:** Opus 5.6. Use Fable 5.2 if the window is still open.
 
@@ -1092,7 +1096,7 @@ Tests never contact a real site. They use a test website that lives in `testsite
 | `basic` | A few linked pages with an image and a stylesheet | 1 |
 | `assets` | `srcset`, `data-src`, inline styles, CSS `@import` and `url()`, fonts, an asset host outside scope | 2 |
 | `scope` | Hosts, subdomains, directories, include and exclude rules, `www` and bare host | 2 |
-| `robots` | Disallow and wildcard rules, meta robots, `X-Robots-Tag`, `nofollow`, `Crawl-delay` | 2 |
+| `robots` | Disallow and wildcard rules, meta robots, `X-Robots-Tag`, `nofollow`, `Crawl-delay`, a script that a page needs under a disallowed path | 2 |
 | `sitemap` | A sitemap index with dated entries | 2 |
 | `redirects` | Chains, loops, redirects out of scope, http to https | 2 |
 | `names` | Reserved Windows names, forbidden characters, very long names, case-only differences, query strings, hostile file names | 2 |
@@ -1143,7 +1147,7 @@ Every feature in section 5 of the report is listed, in the report's order. "Phas
 | SiteSucker feature | Slurpo equivalent | Phase |
 |---|---|---|
 | Delete robots.txt | `robots.txt` is kept in the state folder and never written into the mirror | 2 |
-| Ignore Robot Exclusions | `robots: ignore`. Rules addressed to `Slurpo` by name are always obeyed, as SiteSucker does for its own name | 2 |
+| Ignore Robot Exclusions | `robots: ignore`. Rules addressed to `Slurpo` by name are always obeyed, as SiteSucker does for its own name. `robots: pages-only` is a middle setting that SiteSucker lacks | 2 |
 | Ignore rel="nofollow" | `nofollow: ignore` | 2 |
 | Include Supporting Files | `assets: anywhere` | 2 |
 | Always Download HTML and CSS | `revisit: { pages: 0s }` with `refetch: if-changed`. Its side effect as an allow rule is not copied; the report doubts it | 3 |
@@ -1486,11 +1490,13 @@ The full SiteSucker feature list is covered by section 10: every row of the repo
 3. **"Service" on Windows is a boot-time scheduled task (D13),** not a Service Control Manager service, unless the WinSW recipe is used.
 4. **Own engine, not SiteOne (D2).** E1 is the check. It is the first thing to run.
 5. **Electron for the desktop app (D15).** Large downloads, but one codebase.
-6. **Polite defaults (D17).** At two requests a second, the first full mirror of site A (about 40,000 pages plus assets) takes roughly six to eight hours. Later runs are short because of D18.
+6. **Polite defaults (D17), changed after E1.** The default is now one request a second per host. Site A rate-limits at that pace and needs one request every 3 seconds, so its first full mirror (about 40,000 pages plus assets) takes roughly two days, not six to eight hours. Later runs are short because of D18.
 7. **The real site addresses are kept out of git** (`experiments/sites.local.yaml`). Say so if they should be committed.
 8. **No bot-protection evasion (D20).** Three of the five sites are behind Cloudflare. If one starts challenging Slurpo, the plan's answer is to slow down or stop, not to work around it.
 9. **SiteSucker Pro on this Mac is 5.7.5,** while the report describes 6.2. Import fixtures will come from 5.7.5 unless a 6.2 copy is available.
 10. **Pro and the law.** Selling crawling or storage of third-party sites has copyright and terms-of-service exposure. Get advice before launch.
+11. **`robots.txt` and the files a page needs (from E1). Decided on 24 December 2026:** an opt-in setting, `robots: pages-only` (D21). The default still obeys `robots.txt` for every file. Sites A and D need the setting to get their jQuery. The example in section 5 still shows `# obey | ignore` in its comment, because it must stay identical to `examples/full/slurpo.yaml`; both change together when the schema gains the value.
+12. **Image text on site A (from E2).** It was not found. Name a page where it appears, and say whether it needs a login or a phone, or accept that site A is a plain-text site and that OCR and `attach` are not needed for it.
 
 ### Smaller decisions already made
 
@@ -1504,7 +1510,7 @@ The full SiteSucker feature list is covered by section 10: every row of the repo
 - `www.` and the bare host count as one host.
 - File names are Windows-safe on every system.
 - Header-supplied file names are ignored by default.
-- Default limits: 4 connections per site, 2 per host, 500 ms delay with 50% jitter, 60 s timeout, 3 attempts, 2,000-character URLs, 10 redirect hops.
+- Default limits: 4 connections per site, 1 per host, 1 s delay with 50% jitter, 60 s timeout, 3 attempts, 2,000-character URLs, 10 redirect hops. (Per-host values changed with D17 after E1.)
 - `prune` is off by default.
 - Tool output never goes into the mirror; only the localizer writes there.
 - Exit code 3 means "finished with too many errors" and is distinct from failure.
@@ -1545,4 +1551,4 @@ Checked on 24 December 2026. Report and notes citations are not repeated here.
 | Target sites' servers, robots rules and sitemaps | One request each to the home page, `robots.txt` and, for site A, the sitemap index and one chapter page |
 | Tools on the development Mac | `command -v`, `tesseract --list-langs`, `say -v '?'` |
 
-Not verified, and marked as such where used: user-level timers, the macOS GUI launchd domain and interactive tasks on hosted runners; a standard Windows user creating a logon-trigger task; `node:sqlite` inside an Electron child process; how site A produces its image text; mirror quality of any tool on the real sites.
+Not verified, and marked as such where used: user-level timers, the macOS GUI launchd domain and interactive tasks on hosted runners; a standard Windows user creating a logon-trigger task; `node:sqlite` inside an Electron child process; whether site A has image text at all (E2 found none); mirror quality of SiteSucker on the real sites (E1 measured the spike and Wget only).

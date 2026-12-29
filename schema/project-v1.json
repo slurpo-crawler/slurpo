@@ -1,0 +1,2864 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Slurpo project file, version 1",
+  "description": "See docs/spec/project-file.md. Generated from src/core/config/schema.ts; do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1,
+      "description": "The format version. Required."
+    },
+    "include": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "More files to merge into the project."
+    },
+    "state_dir": {
+      "type": "string",
+      "description": "Where state lives. Default: .slurpo"
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": [
+            "host",
+            "subdomains",
+            "directory",
+            "any",
+            "rules-only"
+          ],
+          "description": "Which URLs belong to the site.",
+          "default": "host"
+        },
+        "assets": {
+          "type": "string",
+          "enum": [
+            "in-scope",
+            "anywhere"
+          ],
+          "description": "anywhere also fetches files a page needs in order to display from outside the scope.",
+          "default": "anywhere"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "include": {
+                "type": "object",
+                "properties": {
+                  "prefix": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Matches a URL that starts with this text."
+                  },
+                  "regex": {
+                    "type": "string",
+                    "description": "A JavaScript regular expression, searched anywhere in the URL unless anchored."
+                  }
+                },
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": [
+                      "prefix"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "regex"
+                    ]
+                  }
+                ],
+                "description": "Allow URLs that match."
+              },
+              "exclude": {
+                "type": "object",
+                "properties": {
+                  "prefix": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Matches a URL that starts with this text."
+                  },
+                  "regex": {
+                    "type": "string",
+                    "description": "A JavaScript regular expression, searched anywhere in the URL unless anchored."
+                  }
+                },
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": [
+                      "prefix"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "regex"
+                    ]
+                  }
+                ],
+                "description": "Block URLs that match."
+              }
+            },
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "required": [
+                  "include"
+                ]
+              },
+              {
+                "required": [
+                  "exclude"
+                ]
+              }
+            ]
+          },
+          "description": "Include and exclude rules, read top to bottom. The first match decides."
+        },
+        "max_depth": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The longest chain of links from a start URL. Start URLs are depth 0."
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "max_files": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Stop adding files after this many."
+            },
+            "max_file_size": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(B|KB|MB|GB)$",
+              "description": "A larger file is skipped."
+            },
+            "max_error_rate": {
+              "type": "string",
+              "pattern": "^(100(\\.0+)?|[0-9]{1,2}(\\.[0-9]+)?)%$",
+              "description": "Above this share of failed URLs the run ends with exit code 3.",
+              "default": "5%"
+            },
+            "min_file_size": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(B|KB|MB|GB)$",
+              "description": "A smaller file is skipped."
+            },
+            "min_image_size": {
+              "type": "string",
+              "pattern": "^([1-9][0-9]*)x([1-9][0-9]*)$",
+              "description": "A smaller image is deleted after download."
+            }
+          },
+          "additionalProperties": false
+        },
+        "external_depth": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many links to follow out of the scope.",
+          "default": 0
+        },
+        "user_agent": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The User-Agent header."
+        },
+        "connections": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Open connections across the whole site.",
+          "default": 4
+        },
+        "per_host": {
+          "type": "object",
+          "properties": {
+            "connections": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Open connections to one host.",
+              "default": 1
+            },
+            "delay": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+              "description": "The gap between requests to one host.",
+              "default": "1s"
+            },
+            "jitter": {
+              "type": "string",
+              "pattern": "^(100(\\.0+)?|[0-9]{1,2}(\\.[0-9]+)?)%$",
+              "description": "Random variation added to the delay, as a share of it.",
+              "default": "50%"
+            },
+            "applies_to": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$"
+              },
+              "description": "The hosts the delay covers. Default: every host."
+            }
+          },
+          "additionalProperties": false
+        },
+        "timeout": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+          "description": "For one request.",
+          "default": "60s"
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Tries per URL, counting the first.",
+          "default": 3
+        },
+        "robots": {
+          "type": "string",
+          "enum": [
+            "obey",
+            "pages-only",
+            "ignore"
+          ],
+          "description": "Whether robots.txt and robots tags are followed. pages-only checks pages and followed links, but not a file fetched only because a page needs it to display.",
+          "default": "obey"
+        },
+        "nofollow": {
+          "type": "string",
+          "enum": [
+            "obey",
+            "ignore"
+          ],
+          "description": "Whether rel=\"nofollow\" links are skipped.",
+          "default": "obey"
+        },
+        "proxy": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A proxy URL for this site. May hold secret references."
+        },
+        "tls": {
+          "type": "object",
+          "properties": {
+            "ca_file": {
+              "type": "string",
+              "description": "An extra certificate authority, in PEM form."
+            },
+            "insecure_hosts": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$"
+              },
+              "description": "Hosts whose certificate may fail verification."
+            }
+          },
+          "additionalProperties": false
+        },
+        "refetch": {
+          "type": "string",
+          "enum": [
+            "never",
+            "always",
+            "if-changed"
+          ],
+          "description": "never fetches only missing files; always refetches everything; if-changed uses validators and the revisit ages.",
+          "default": "if-changed"
+        },
+        "revisit": {
+          "type": "object",
+          "properties": {
+            "pages": {
+              "type": "string",
+              "pattern": "^(never|(0|[1-9][0-9]*)(ms|s|m|h|d))$",
+              "description": "How old a saved HTML page may get before it is checked again.",
+              "default": "7d"
+            },
+            "assets": {
+              "type": "string",
+              "pattern": "^(never|(0|[1-9][0-9]*)(ms|s|m|h|d))$",
+              "description": "The same for every other file.",
+              "default": "never"
+            }
+          },
+          "additionalProperties": false
+        },
+        "prune": {
+          "type": "boolean",
+          "description": "Delete local files whose URLs have gone.",
+          "default": false
+        },
+        "sitemaps": {
+          "type": "boolean",
+          "description": "Seed the crawl from the site's sitemaps.",
+          "default": false
+        },
+        "ambiguous_as_folder": {
+          "type": "boolean",
+          "description": "Save a page URL with no extension as name/index.html.",
+          "default": false
+        },
+        "modify": {
+          "type": "string",
+          "enum": [
+            "localize",
+            "none",
+            "delete-after-analysis"
+          ],
+          "description": "What happens to saved HTML and CSS.",
+          "default": "localize"
+        },
+        "save_error_pages": {
+          "type": "boolean",
+          "description": "Keep the body of error answers.",
+          "default": false
+        },
+        "log": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "errors",
+              "warnings",
+              "summary",
+              "media-types",
+              "history"
+            ]
+          },
+          "description": "What goes into the run log.",
+          "default": [
+            "errors",
+            "warnings",
+            "summary"
+          ]
+        },
+        "naming": {
+          "type": "object",
+          "properties": {
+            "content_disposition": {
+              "type": "string",
+              "enum": [
+                "ignore",
+                "use"
+              ],
+              "description": "use takes file names from response headers.",
+              "default": "ignore"
+            },
+            "replace": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "regex": {
+                    "type": "string"
+                  },
+                  "with": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "with"
+                ],
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": [
+                      "text"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "regex"
+                    ]
+                  }
+                ]
+              },
+              "description": "Path rewriting. All matching rows are applied in order."
+            }
+          },
+          "additionalProperties": false
+        },
+        "encoding": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A character-set label that overrides detection."
+        },
+        "tidy": {
+          "type": "boolean",
+          "description": "Tidy HTML before localizing.",
+          "default": false
+        },
+        "render": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "http",
+                "browser"
+              ],
+              "description": "browser loads pages in a browser and saves them after scripts ran.",
+              "default": "http"
+            },
+            "only": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "prefix": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Matches a URL that starts with this text."
+                  },
+                  "regex": {
+                    "type": "string",
+                    "description": "A JavaScript regular expression, searched anywhere in the URL unless anchored."
+                  }
+                },
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": [
+                      "prefix"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "regex"
+                    ]
+                  }
+                ]
+              },
+              "description": "With mode: browser, the pages to load in the browser. Default: every page."
+            },
+            "viewport": {
+              "type": "string",
+              "pattern": "^([1-9][0-9]*)x([1-9][0-9]*)$",
+              "description": "The browser window size.",
+              "default": "1280x800"
+            },
+            "save_delay": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+              "description": "Wait this long after the page loaded before saving.",
+              "default": "0s"
+            },
+            "script": {
+              "type": "string",
+              "description": "A JavaScript file injected into each page."
+            },
+            "materialize": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "canvas",
+                  "blob",
+                  "data"
+                ]
+              },
+              "description": "Save drawn or in-memory images as files."
+            },
+            "scripts": {
+              "type": "string",
+              "enum": [
+                "keep",
+                "remove"
+              ],
+              "description": "Whether script elements stay in the saved page.",
+              "default": "keep"
+            }
+          },
+          "additionalProperties": false
+        },
+        "auth": {
+          "type": "object",
+          "properties": {
+            "basic": {
+              "type": "object",
+              "properties": {
+                "username": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "password": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "username",
+                "password"
+              ],
+              "additionalProperties": false,
+              "description": "For a browser password prompt. The password must be a reference such as ${env:NAME}."
+            },
+            "headers": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$"
+              },
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Extra request headers. Each value must contain a reference such as ${env:NAME}."
+            },
+            "cookies_file": {
+              "type": "string",
+              "description": "A cookie file in Netscape cookies.txt form."
+            },
+            "session": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "description": "A browser login captured with `slurpo login <site>`."
+            },
+            "check": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                },
+                "contains": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "not_contains": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "url"
+              ],
+              "additionalProperties": false,
+              "description": "How to tell a logged-in answer."
+            }
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "basic"
+              ]
+            },
+            {
+              "required": [
+                "headers"
+              ]
+            },
+            {
+              "required": [
+                "cookies_file"
+              ]
+            },
+            {
+              "required": [
+                "session"
+              ]
+            }
+          ]
+        },
+        "attach": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                "description": "The tool whose results are linked in."
+              },
+              "as": {
+                "type": "string",
+                "enum": [
+                  "text-after-image",
+                  "text-replaces-image",
+                  "alt-text",
+                  "audio-player",
+                  "link"
+                ]
+              },
+              "position": {
+                "type": "string",
+                "enum": [
+                  "top",
+                  "bottom"
+                ],
+                "description": "Where an audio-player or link goes.",
+                "default": "top"
+              }
+            },
+            "required": [
+              "from",
+              "as"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Links tool results into pages when localizing."
+        },
+        "file_types": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "allow-all",
+                "allow",
+                "disallow"
+              ],
+              "description": "Whether groups lists what may or may not be saved.",
+              "default": "allow-all"
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "archives",
+                  "audio",
+                  "images",
+                  "video",
+                  "custom"
+                ]
+              }
+            },
+            "custom": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\\/[A-Za-z0-9!#$&^_.+*-]+$"
+              },
+              "description": "The members of the custom group."
+            },
+            "html": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\\/[A-Za-z0-9!#$&^_.+*-]+$"
+              },
+              "description": "Extra media types read as HTML."
+            },
+            "replace": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "prefix": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "regex": {
+                    "type": "string"
+                  },
+                  "media_type": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\\/[A-Za-z0-9!#$&^_.+*-]+$"
+                  }
+                },
+                "required": [
+                  "media_type"
+                ],
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": [
+                      "prefix"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "regex"
+                    ]
+                  }
+                ]
+              },
+              "description": "Media-type correction by URL. The first matching row wins."
+            }
+          },
+          "additionalProperties": false
+        },
+        "transforms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "substitute-early",
+                  "substitute-late",
+                  "extract-url",
+                  "include-url",
+                  "exclude-url",
+                  "retry-if-found",
+                  "retry-if-missing"
+                ]
+              },
+              "regex": {
+                "type": "string"
+              },
+              "with": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "regex"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "hooks": {
+          "type": "object",
+          "properties": {
+            "before_analysis": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A program run for each HTML file before links are read."
+            },
+            "after_analysis": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A program run for each HTML file after links are read."
+            },
+            "timeout": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+              "description": "For one hook call.",
+              "default": "30s"
+            }
+          },
+          "additionalProperties": false
+        },
+        "scan": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "comments",
+              "pdf"
+            ]
+          },
+          "description": "Extra places to look for links."
+        },
+        "scan_attributes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_:][A-Za-z0-9_:.-]*$"
+          },
+          "description": "Extra HTML attributes that hold URLs."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Values every site starts from."
+    },
+    "presets": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "host",
+              "subdomains",
+              "directory",
+              "any",
+              "rules-only"
+            ],
+            "description": "Which URLs belong to the site.",
+            "default": "host"
+          },
+          "assets": {
+            "type": "string",
+            "enum": [
+              "in-scope",
+              "anywhere"
+            ],
+            "description": "anywhere also fetches files a page needs in order to display from outside the scope.",
+            "default": "anywhere"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "include": {
+                  "type": "object",
+                  "properties": {
+                    "prefix": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Matches a URL that starts with this text."
+                    },
+                    "regex": {
+                      "type": "string",
+                      "description": "A JavaScript regular expression, searched anywhere in the URL unless anchored."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": [
+                        "prefix"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "regex"
+                      ]
+                    }
+                  ],
+                  "description": "Allow URLs that match."
+                },
+                "exclude": {
+                  "type": "object",
+                  "properties": {
+                    "prefix": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Matches a URL that starts with this text."
+                    },
+                    "regex": {
+                      "type": "string",
+                      "description": "A JavaScript regular expression, searched anywhere in the URL unless anchored."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": [
+                        "prefix"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "regex"
+                      ]
+                    }
+                  ],
+                  "description": "Block URLs that match."
+                }
+              },
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "required": [
+                    "include"
+                  ]
+                },
+                {
+                  "required": [
+                    "exclude"
+                  ]
+                }
+              ]
+            },
+            "description": "Include and exclude rules, read top to bottom. The first match decides."
+          },
+          "max_depth": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The longest chain of links from a start URL. Start URLs are depth 0."
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "max_files": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Stop adding files after this many."
+              },
+              "max_file_size": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)(B|KB|MB|GB)$",
+                "description": "A larger file is skipped."
+              },
+              "max_error_rate": {
+                "type": "string",
+                "pattern": "^(100(\\.0+)?|[0-9]{1,2}(\\.[0-9]+)?)%$",
+                "description": "Above this share of failed URLs the run ends with exit code 3.",
+                "default": "5%"
+              },
+              "min_file_size": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)(B|KB|MB|GB)$",
+                "description": "A smaller file is skipped."
+              },
+              "min_image_size": {
+                "type": "string",
+                "pattern": "^([1-9][0-9]*)x([1-9][0-9]*)$",
+                "description": "A smaller image is deleted after download."
+              }
+            },
+            "additionalProperties": false
+          },
+          "external_depth": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many links to follow out of the scope.",
+            "default": 0
+          },
+          "user_agent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The User-Agent header."
+          },
+          "connections": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Open connections across the whole site.",
+            "default": 4
+          },
+          "per_host": {
+            "type": "object",
+            "properties": {
+              "connections": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Open connections to one host.",
+                "default": 1
+              },
+              "delay": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+                "description": "The gap between requests to one host.",
+                "default": "1s"
+              },
+              "jitter": {
+                "type": "string",
+                "pattern": "^(100(\\.0+)?|[0-9]{1,2}(\\.[0-9]+)?)%$",
+                "description": "Random variation added to the delay, as a share of it.",
+                "default": "50%"
+              },
+              "applies_to": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$"
+                },
+                "description": "The hosts the delay covers. Default: every host."
+              }
+            },
+            "additionalProperties": false
+          },
+          "timeout": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+            "description": "For one request.",
+            "default": "60s"
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Tries per URL, counting the first.",
+            "default": 3
+          },
+          "robots": {
+            "type": "string",
+            "enum": [
+              "obey",
+              "pages-only",
+              "ignore"
+            ],
+            "description": "Whether robots.txt and robots tags are followed. pages-only checks pages and followed links, but not a file fetched only because a page needs it to display.",
+            "default": "obey"
+          },
+          "nofollow": {
+            "type": "string",
+            "enum": [
+              "obey",
+              "ignore"
+            ],
+            "description": "Whether rel=\"nofollow\" links are skipped.",
+            "default": "obey"
+          },
+          "proxy": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A proxy URL for this site. May hold secret references."
+          },
+          "tls": {
+            "type": "object",
+            "properties": {
+              "ca_file": {
+                "type": "string",
+                "description": "An extra certificate authority, in PEM form."
+              },
+              "insecure_hosts": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$"
+                },
+                "description": "Hosts whose certificate may fail verification."
+              }
+            },
+            "additionalProperties": false
+          },
+          "refetch": {
+            "type": "string",
+            "enum": [
+              "never",
+              "always",
+              "if-changed"
+            ],
+            "description": "never fetches only missing files; always refetches everything; if-changed uses validators and the revisit ages.",
+            "default": "if-changed"
+          },
+          "revisit": {
+            "type": "object",
+            "properties": {
+              "pages": {
+                "type": "string",
+                "pattern": "^(never|(0|[1-9][0-9]*)(ms|s|m|h|d))$",
+                "description": "How old a saved HTML page may get before it is checked again.",
+                "default": "7d"
+              },
+              "assets": {
+                "type": "string",
+                "pattern": "^(never|(0|[1-9][0-9]*)(ms|s|m|h|d))$",
+                "description": "The same for every other file.",
+                "default": "never"
+              }
+            },
+            "additionalProperties": false
+          },
+          "prune": {
+            "type": "boolean",
+            "description": "Delete local files whose URLs have gone.",
+            "default": false
+          },
+          "sitemaps": {
+            "type": "boolean",
+            "description": "Seed the crawl from the site's sitemaps.",
+            "default": false
+          },
+          "ambiguous_as_folder": {
+            "type": "boolean",
+            "description": "Save a page URL with no extension as name/index.html.",
+            "default": false
+          },
+          "modify": {
+            "type": "string",
+            "enum": [
+              "localize",
+              "none",
+              "delete-after-analysis"
+            ],
+            "description": "What happens to saved HTML and CSS.",
+            "default": "localize"
+          },
+          "save_error_pages": {
+            "type": "boolean",
+            "description": "Keep the body of error answers.",
+            "default": false
+          },
+          "log": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "errors",
+                "warnings",
+                "summary",
+                "media-types",
+                "history"
+              ]
+            },
+            "description": "What goes into the run log.",
+            "default": [
+              "errors",
+              "warnings",
+              "summary"
+            ]
+          },
+          "naming": {
+            "type": "object",
+            "properties": {
+              "content_disposition": {
+                "type": "string",
+                "enum": [
+                  "ignore",
+                  "use"
+                ],
+                "description": "use takes file names from response headers.",
+                "default": "ignore"
+              },
+              "replace": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "regex": {
+                      "type": "string"
+                    },
+                    "with": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "with"
+                  ],
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": [
+                        "text"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "regex"
+                      ]
+                    }
+                  ]
+                },
+                "description": "Path rewriting. All matching rows are applied in order."
+              }
+            },
+            "additionalProperties": false
+          },
+          "encoding": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A character-set label that overrides detection."
+          },
+          "tidy": {
+            "type": "boolean",
+            "description": "Tidy HTML before localizing.",
+            "default": false
+          },
+          "render": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "http",
+                  "browser"
+                ],
+                "description": "browser loads pages in a browser and saves them after scripts ran.",
+                "default": "http"
+              },
+              "only": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "prefix": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Matches a URL that starts with this text."
+                    },
+                    "regex": {
+                      "type": "string",
+                      "description": "A JavaScript regular expression, searched anywhere in the URL unless anchored."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": [
+                        "prefix"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "regex"
+                      ]
+                    }
+                  ]
+                },
+                "description": "With mode: browser, the pages to load in the browser. Default: every page."
+              },
+              "viewport": {
+                "type": "string",
+                "pattern": "^([1-9][0-9]*)x([1-9][0-9]*)$",
+                "description": "The browser window size.",
+                "default": "1280x800"
+              },
+              "save_delay": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+                "description": "Wait this long after the page loaded before saving.",
+                "default": "0s"
+              },
+              "script": {
+                "type": "string",
+                "description": "A JavaScript file injected into each page."
+              },
+              "materialize": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "canvas",
+                    "blob",
+                    "data"
+                  ]
+                },
+                "description": "Save drawn or in-memory images as files."
+              },
+              "scripts": {
+                "type": "string",
+                "enum": [
+                  "keep",
+                  "remove"
+                ],
+                "description": "Whether script elements stay in the saved page.",
+                "default": "keep"
+              }
+            },
+            "additionalProperties": false
+          },
+          "auth": {
+            "type": "object",
+            "properties": {
+              "basic": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "username",
+                  "password"
+                ],
+                "additionalProperties": false,
+                "description": "For a browser password prompt. The password must be a reference such as ${env:NAME}."
+              },
+              "headers": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Extra request headers. Each value must contain a reference such as ${env:NAME}."
+              },
+              "cookies_file": {
+                "type": "string",
+                "description": "A cookie file in Netscape cookies.txt form."
+              },
+              "session": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                "description": "A browser login captured with `slurpo login <site>`."
+              },
+              "check": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 599
+                  },
+                  "contains": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "not_contains": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "additionalProperties": false,
+                "description": "How to tell a logged-in answer."
+              }
+            },
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "required": [
+                  "basic"
+                ]
+              },
+              {
+                "required": [
+                  "headers"
+                ]
+              },
+              {
+                "required": [
+                  "cookies_file"
+                ]
+              },
+              {
+                "required": [
+                  "session"
+                ]
+              }
+            ]
+          },
+          "attach": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                  "description": "The tool whose results are linked in."
+                },
+                "as": {
+                  "type": "string",
+                  "enum": [
+                    "text-after-image",
+                    "text-replaces-image",
+                    "alt-text",
+                    "audio-player",
+                    "link"
+                  ]
+                },
+                "position": {
+                  "type": "string",
+                  "enum": [
+                    "top",
+                    "bottom"
+                  ],
+                  "description": "Where an audio-player or link goes.",
+                  "default": "top"
+                }
+              },
+              "required": [
+                "from",
+                "as"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Links tool results into pages when localizing."
+          },
+          "file_types": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "allow-all",
+                  "allow",
+                  "disallow"
+                ],
+                "description": "Whether groups lists what may or may not be saved.",
+                "default": "allow-all"
+              },
+              "groups": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "archives",
+                    "audio",
+                    "images",
+                    "video",
+                    "custom"
+                  ]
+                }
+              },
+              "custom": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\\/[A-Za-z0-9!#$&^_.+*-]+$"
+                },
+                "description": "The members of the custom group."
+              },
+              "html": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\\/[A-Za-z0-9!#$&^_.+*-]+$"
+                },
+                "description": "Extra media types read as HTML."
+              },
+              "replace": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "prefix": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "regex": {
+                      "type": "string"
+                    },
+                    "media_type": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\\/[A-Za-z0-9!#$&^_.+*-]+$"
+                    }
+                  },
+                  "required": [
+                    "media_type"
+                  ],
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": [
+                        "prefix"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "regex"
+                      ]
+                    }
+                  ]
+                },
+                "description": "Media-type correction by URL. The first matching row wins."
+              }
+            },
+            "additionalProperties": false
+          },
+          "transforms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "substitute-early",
+                    "substitute-late",
+                    "extract-url",
+                    "include-url",
+                    "exclude-url",
+                    "retry-if-found",
+                    "retry-if-missing"
+                  ]
+                },
+                "regex": {
+                  "type": "string"
+                },
+                "with": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "regex"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "hooks": {
+            "type": "object",
+            "properties": {
+              "before_analysis": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "A program run for each HTML file before links are read."
+              },
+              "after_analysis": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "A program run for each HTML file after links are read."
+              },
+              "timeout": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+                "description": "For one hook call.",
+                "default": "30s"
+              }
+            },
+            "additionalProperties": false
+          },
+          "scan": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "comments",
+                "pdf"
+              ]
+            },
+            "description": "Extra places to look for links."
+          },
+          "scan_attributes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z_:][A-Za-z0-9_:.-]*$"
+            },
+            "description": "Extra HTML attributes that hold URLs."
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "Named groups of settings a site pulls in with use."
+    },
+    "sites": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "use": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+            },
+            "description": "Presets to apply, in this order."
+          },
+          "start_urls": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Where the crawl starts."
+          },
+          "output": {
+            "type": "string",
+            "description": "The folder of the browsable copy. Default: mirrors/<site name>."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "host",
+              "subdomains",
+              "directory",
+              "any",
+              "rules-only"
+            ],
+            "description": "Which URLs belong to the site.",
+            "default": "host"
+          },
+          "assets": {
+            "type": "string",
+            "enum": [
+              "in-scope",
+              "anywhere"
+            ],
+            "description": "anywhere also fetches files a page needs in order to display from outside the scope.",
+            "default": "anywhere"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "include": {
+                  "type": "object",
+                  "properties": {
+                    "prefix": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Matches a URL that starts with this text."
+                    },
+                    "regex": {
+                      "type": "string",
+                      "description": "A JavaScript regular expression, searched anywhere in the URL unless anchored."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": [
+                        "prefix"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "regex"
+                      ]
+                    }
+                  ],
+                  "description": "Allow URLs that match."
+                },
+                "exclude": {
+                  "type": "object",
+                  "properties": {
+                    "prefix": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Matches a URL that starts with this text."
+                    },
+                    "regex": {
+                      "type": "string",
+                      "description": "A JavaScript regular expression, searched anywhere in the URL unless anchored."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": [
+                        "prefix"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "regex"
+                      ]
+                    }
+                  ],
+                  "description": "Block URLs that match."
+                }
+              },
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "required": [
+                    "include"
+                  ]
+                },
+                {
+                  "required": [
+                    "exclude"
+                  ]
+                }
+              ]
+            },
+            "description": "Include and exclude rules, read top to bottom. The first match decides."
+          },
+          "max_depth": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The longest chain of links from a start URL. Start URLs are depth 0."
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "max_files": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Stop adding files after this many."
+              },
+              "max_file_size": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)(B|KB|MB|GB)$",
+                "description": "A larger file is skipped."
+              },
+              "max_error_rate": {
+                "type": "string",
+                "pattern": "^(100(\\.0+)?|[0-9]{1,2}(\\.[0-9]+)?)%$",
+                "description": "Above this share of failed URLs the run ends with exit code 3.",
+                "default": "5%"
+              },
+              "min_file_size": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)(B|KB|MB|GB)$",
+                "description": "A smaller file is skipped."
+              },
+              "min_image_size": {
+                "type": "string",
+                "pattern": "^([1-9][0-9]*)x([1-9][0-9]*)$",
+                "description": "A smaller image is deleted after download."
+              }
+            },
+            "additionalProperties": false
+          },
+          "external_depth": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many links to follow out of the scope.",
+            "default": 0
+          },
+          "user_agent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The User-Agent header."
+          },
+          "connections": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Open connections across the whole site.",
+            "default": 4
+          },
+          "per_host": {
+            "type": "object",
+            "properties": {
+              "connections": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Open connections to one host.",
+                "default": 1
+              },
+              "delay": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+                "description": "The gap between requests to one host.",
+                "default": "1s"
+              },
+              "jitter": {
+                "type": "string",
+                "pattern": "^(100(\\.0+)?|[0-9]{1,2}(\\.[0-9]+)?)%$",
+                "description": "Random variation added to the delay, as a share of it.",
+                "default": "50%"
+              },
+              "applies_to": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$"
+                },
+                "description": "The hosts the delay covers. Default: every host."
+              }
+            },
+            "additionalProperties": false
+          },
+          "timeout": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+            "description": "For one request.",
+            "default": "60s"
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Tries per URL, counting the first.",
+            "default": 3
+          },
+          "robots": {
+            "type": "string",
+            "enum": [
+              "obey",
+              "pages-only",
+              "ignore"
+            ],
+            "description": "Whether robots.txt and robots tags are followed. pages-only checks pages and followed links, but not a file fetched only because a page needs it to display.",
+            "default": "obey"
+          },
+          "nofollow": {
+            "type": "string",
+            "enum": [
+              "obey",
+              "ignore"
+            ],
+            "description": "Whether rel=\"nofollow\" links are skipped.",
+            "default": "obey"
+          },
+          "proxy": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A proxy URL for this site. May hold secret references."
+          },
+          "tls": {
+            "type": "object",
+            "properties": {
+              "ca_file": {
+                "type": "string",
+                "description": "An extra certificate authority, in PEM form."
+              },
+              "insecure_hosts": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$"
+                },
+                "description": "Hosts whose certificate may fail verification."
+              }
+            },
+            "additionalProperties": false
+          },
+          "refetch": {
+            "type": "string",
+            "enum": [
+              "never",
+              "always",
+              "if-changed"
+            ],
+            "description": "never fetches only missing files; always refetches everything; if-changed uses validators and the revisit ages.",
+            "default": "if-changed"
+          },
+          "revisit": {
+            "type": "object",
+            "properties": {
+              "pages": {
+                "type": "string",
+                "pattern": "^(never|(0|[1-9][0-9]*)(ms|s|m|h|d))$",
+                "description": "How old a saved HTML page may get before it is checked again.",
+                "default": "7d"
+              },
+              "assets": {
+                "type": "string",
+                "pattern": "^(never|(0|[1-9][0-9]*)(ms|s|m|h|d))$",
+                "description": "The same for every other file.",
+                "default": "never"
+              }
+            },
+            "additionalProperties": false
+          },
+          "prune": {
+            "type": "boolean",
+            "description": "Delete local files whose URLs have gone.",
+            "default": false
+          },
+          "sitemaps": {
+            "type": "boolean",
+            "description": "Seed the crawl from the site's sitemaps.",
+            "default": false
+          },
+          "ambiguous_as_folder": {
+            "type": "boolean",
+            "description": "Save a page URL with no extension as name/index.html.",
+            "default": false
+          },
+          "modify": {
+            "type": "string",
+            "enum": [
+              "localize",
+              "none",
+              "delete-after-analysis"
+            ],
+            "description": "What happens to saved HTML and CSS.",
+            "default": "localize"
+          },
+          "save_error_pages": {
+            "type": "boolean",
+            "description": "Keep the body of error answers.",
+            "default": false
+          },
+          "log": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "errors",
+                "warnings",
+                "summary",
+                "media-types",
+                "history"
+              ]
+            },
+            "description": "What goes into the run log.",
+            "default": [
+              "errors",
+              "warnings",
+              "summary"
+            ]
+          },
+          "naming": {
+            "type": "object",
+            "properties": {
+              "content_disposition": {
+                "type": "string",
+                "enum": [
+                  "ignore",
+                  "use"
+                ],
+                "description": "use takes file names from response headers.",
+                "default": "ignore"
+              },
+              "replace": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "regex": {
+                      "type": "string"
+                    },
+                    "with": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "with"
+                  ],
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": [
+                        "text"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "regex"
+                      ]
+                    }
+                  ]
+                },
+                "description": "Path rewriting. All matching rows are applied in order."
+              }
+            },
+            "additionalProperties": false
+          },
+          "encoding": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A character-set label that overrides detection."
+          },
+          "tidy": {
+            "type": "boolean",
+            "description": "Tidy HTML before localizing.",
+            "default": false
+          },
+          "render": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "http",
+                  "browser"
+                ],
+                "description": "browser loads pages in a browser and saves them after scripts ran.",
+                "default": "http"
+              },
+              "only": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "prefix": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Matches a URL that starts with this text."
+                    },
+                    "regex": {
+                      "type": "string",
+                      "description": "A JavaScript regular expression, searched anywhere in the URL unless anchored."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": [
+                        "prefix"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "regex"
+                      ]
+                    }
+                  ]
+                },
+                "description": "With mode: browser, the pages to load in the browser. Default: every page."
+              },
+              "viewport": {
+                "type": "string",
+                "pattern": "^([1-9][0-9]*)x([1-9][0-9]*)$",
+                "description": "The browser window size.",
+                "default": "1280x800"
+              },
+              "save_delay": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+                "description": "Wait this long after the page loaded before saving.",
+                "default": "0s"
+              },
+              "script": {
+                "type": "string",
+                "description": "A JavaScript file injected into each page."
+              },
+              "materialize": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "canvas",
+                    "blob",
+                    "data"
+                  ]
+                },
+                "description": "Save drawn or in-memory images as files."
+              },
+              "scripts": {
+                "type": "string",
+                "enum": [
+                  "keep",
+                  "remove"
+                ],
+                "description": "Whether script elements stay in the saved page.",
+                "default": "keep"
+              }
+            },
+            "additionalProperties": false
+          },
+          "auth": {
+            "type": "object",
+            "properties": {
+              "basic": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "username",
+                  "password"
+                ],
+                "additionalProperties": false,
+                "description": "For a browser password prompt. The password must be a reference such as ${env:NAME}."
+              },
+              "headers": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Extra request headers. Each value must contain a reference such as ${env:NAME}."
+              },
+              "cookies_file": {
+                "type": "string",
+                "description": "A cookie file in Netscape cookies.txt form."
+              },
+              "session": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                "description": "A browser login captured with `slurpo login <site>`."
+              },
+              "check": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 599
+                  },
+                  "contains": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "not_contains": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "additionalProperties": false,
+                "description": "How to tell a logged-in answer."
+              }
+            },
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "required": [
+                  "basic"
+                ]
+              },
+              {
+                "required": [
+                  "headers"
+                ]
+              },
+              {
+                "required": [
+                  "cookies_file"
+                ]
+              },
+              {
+                "required": [
+                  "session"
+                ]
+              }
+            ]
+          },
+          "attach": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                  "description": "The tool whose results are linked in."
+                },
+                "as": {
+                  "type": "string",
+                  "enum": [
+                    "text-after-image",
+                    "text-replaces-image",
+                    "alt-text",
+                    "audio-player",
+                    "link"
+                  ]
+                },
+                "position": {
+                  "type": "string",
+                  "enum": [
+                    "top",
+                    "bottom"
+                  ],
+                  "description": "Where an audio-player or link goes.",
+                  "default": "top"
+                }
+              },
+              "required": [
+                "from",
+                "as"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Links tool results into pages when localizing."
+          },
+          "file_types": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "allow-all",
+                  "allow",
+                  "disallow"
+                ],
+                "description": "Whether groups lists what may or may not be saved.",
+                "default": "allow-all"
+              },
+              "groups": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "archives",
+                    "audio",
+                    "images",
+                    "video",
+                    "custom"
+                  ]
+                }
+              },
+              "custom": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\\/[A-Za-z0-9!#$&^_.+*-]+$"
+                },
+                "description": "The members of the custom group."
+              },
+              "html": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\\/[A-Za-z0-9!#$&^_.+*-]+$"
+                },
+                "description": "Extra media types read as HTML."
+              },
+              "replace": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "prefix": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "regex": {
+                      "type": "string"
+                    },
+                    "media_type": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\\/[A-Za-z0-9!#$&^_.+*-]+$"
+                    }
+                  },
+                  "required": [
+                    "media_type"
+                  ],
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": [
+                        "prefix"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "regex"
+                      ]
+                    }
+                  ]
+                },
+                "description": "Media-type correction by URL. The first matching row wins."
+              }
+            },
+            "additionalProperties": false
+          },
+          "transforms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "substitute-early",
+                    "substitute-late",
+                    "extract-url",
+                    "include-url",
+                    "exclude-url",
+                    "retry-if-found",
+                    "retry-if-missing"
+                  ]
+                },
+                "regex": {
+                  "type": "string"
+                },
+                "with": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "regex"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "hooks": {
+            "type": "object",
+            "properties": {
+              "before_analysis": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "A program run for each HTML file before links are read."
+              },
+              "after_analysis": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "A program run for each HTML file after links are read."
+              },
+              "timeout": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+                "description": "For one hook call.",
+                "default": "30s"
+              }
+            },
+            "additionalProperties": false
+          },
+          "scan": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "comments",
+                "pdf"
+              ]
+            },
+            "description": "Extra places to look for links."
+          },
+          "scan_attributes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z_:][A-Za-z0-9_:.-]*$"
+            },
+            "description": "Extra HTML attributes that hold URLs."
+          }
+        },
+        "required": [
+          "start_urls"
+        ],
+        "additionalProperties": false
+      },
+      "description": "The sites to mirror."
+    },
+    "tools": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The program and its arguments. Never passed to a shell."
+          },
+          "builtin": {
+            "type": "string",
+            "enum": [
+              "text",
+              "screenshot",
+              "pdf"
+            ],
+            "description": "A tool that ships with Slurpo."
+          },
+          "options": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "description": "Settings of a built-in tool."
+          },
+          "version_command": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Prints the tool's version."
+          },
+          "select": {
+            "type": "object",
+            "properties": {
+              "media_type": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\\/[A-Za-z0-9!#$&^_.+*-]+$"
+                }
+              },
+              "path": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                ],
+                "description": "A glob, or a list of globs, matched against the file's path relative to the input folder."
+              },
+              "url": {
+                "type": "string",
+                "description": "Matched against the file's source URL."
+              },
+              "min_size": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)(B|KB|MB|GB)$"
+              },
+              "max_size": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)(B|KB|MB|GB)$"
+              }
+            },
+            "additionalProperties": false,
+            "description": "Which files to process. Default: every file of the input."
+          },
+          "output": {
+            "type": "string",
+            "description": "Where a result goes, relative to derived/<site>/<tool>/. {path} is the input file's path."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "each",
+              "batch"
+            ],
+            "description": "One call per file, or one call with a list of files.",
+            "default": "each"
+          },
+          "concurrency": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Calls running at once.",
+            "default": 1
+          },
+          "timeout": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+            "description": "For one call.",
+            "default": "5m"
+          },
+          "max_items": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Files processed per run."
+          },
+          "on_error": {
+            "type": "string",
+            "enum": [
+              "fail",
+              "skip"
+            ],
+            "description": "fail ends the step at the first failed file; skip carries on.",
+            "default": "fail"
+          }
+        },
+        "required": [
+          "output"
+        ],
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "command"
+            ]
+          },
+          {
+            "required": [
+              "builtin"
+            ]
+          }
+        ]
+      },
+      "description": "Programs run on mirrored files."
+    },
+    "routines": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                  "description": "Unique within the routine. Default: step-<n>."
+                },
+                "mirror": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                  "description": "Crawl and localize this site."
+                },
+                "process": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                  "description": "Run this tool. Needs input."
+                },
+                "localize": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                  "description": "Regenerate this site's browsable pages."
+                },
+                "run": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ],
+                  "description": "A command: a list of arguments (no shell) or a string (run by sh, or PowerShell on Windows)."
+                },
+                "wait": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+                  "description": "Pause for this long."
+                },
+                "input": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                  "description": "What a process step works on: an earlier step id, or a site name."
+                },
+                "if": {
+                  "type": "string",
+                  "pattern": "^(success|failure|always|changed\\([a-z0-9][a-z0-9_-]{0,62}\\))$",
+                  "description": "When the step runs."
+                },
+                "timeout": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+                  "description": "For this step."
+                },
+                "retry": {
+                  "type": "object",
+                  "properties": {
+                    "attempts": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "Tries, counting the first.",
+                      "default": 1
+                    },
+                    "delay": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+                      "description": "The wait between tries.",
+                      "default": "30s"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "continue_on_error": {
+                  "type": "boolean",
+                  "description": "A failure of this step does not stop the routine.",
+                  "default": false
+                },
+                "platforms": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "linux",
+                      "macos",
+                      "windows"
+                    ]
+                  },
+                  "description": "The step is skipped on other systems."
+                }
+              },
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "required": [
+                    "mirror"
+                  ]
+                },
+                {
+                  "required": [
+                    "process"
+                  ]
+                },
+                {
+                  "required": [
+                    "localize"
+                  ]
+                },
+                {
+                  "required": [
+                    "run"
+                  ]
+                },
+                {
+                  "required": [
+                    "wait"
+                  ]
+                }
+              ]
+            },
+            "description": "Run in order. The routine stops at the first failure."
+          },
+          "finally": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                  "description": "Unique within the routine. Default: step-<n>."
+                },
+                "mirror": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                  "description": "Crawl and localize this site."
+                },
+                "process": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                  "description": "Run this tool. Needs input."
+                },
+                "localize": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                  "description": "Regenerate this site's browsable pages."
+                },
+                "run": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ],
+                  "description": "A command: a list of arguments (no shell) or a string (run by sh, or PowerShell on Windows)."
+                },
+                "wait": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+                  "description": "Pause for this long."
+                },
+                "input": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+                  "description": "What a process step works on: an earlier step id, or a site name."
+                },
+                "if": {
+                  "type": "string",
+                  "pattern": "^(success|failure|always|changed\\([a-z0-9][a-z0-9_-]{0,62}\\))$",
+                  "description": "When the step runs."
+                },
+                "timeout": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+                  "description": "For this step."
+                },
+                "retry": {
+                  "type": "object",
+                  "properties": {
+                    "attempts": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "Tries, counting the first.",
+                      "default": 1
+                    },
+                    "delay": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+                      "description": "The wait between tries.",
+                      "default": "30s"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "continue_on_error": {
+                  "type": "boolean",
+                  "description": "A failure of this step does not stop the routine.",
+                  "default": false
+                },
+                "platforms": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "linux",
+                      "macos",
+                      "windows"
+                    ]
+                  },
+                  "description": "The step is skipped on other systems."
+                }
+              },
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "required": [
+                    "mirror"
+                  ]
+                },
+                {
+                  "required": [
+                    "process"
+                  ]
+                },
+                {
+                  "required": [
+                    "localize"
+                  ]
+                },
+                {
+                  "required": [
+                    "run"
+                  ]
+                },
+                {
+                  "required": [
+                    "wait"
+                  ]
+                }
+              ]
+            },
+            "description": "Always run afterwards, even after a failure."
+          },
+          "lock": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+            "description": "Routines that share a lock name never overlap."
+          },
+          "lock_wait": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+            "description": "How long to wait for a held lock before ending with exit code 4.",
+            "default": "0s"
+          },
+          "timeout": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+            "description": "For the whole routine."
+          },
+          "env": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Extra environment variables for run steps and tools. Values may hold secret references."
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Ordered lists of steps."
+    },
+    "schedules": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "routine": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+            "description": "The routine to run."
+          },
+          "cron": {
+            "type": "string",
+            "description": "Five fields: minute, hour, day of month, month, day of week."
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "login",
+              "startup"
+            ],
+            "description": "Run when the user logs in or the machine starts."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "An IANA zone name. Default: the system's zone."
+          },
+          "missed": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "run_once"
+            ],
+            "description": "What to do about runs missed while the machine was off.",
+            "default": "skip"
+          },
+          "delay": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
+            "description": "Wait this long after the moment arrives.",
+            "default": "0s"
+          },
+          "run_as": {
+            "type": "string",
+            "enum": [
+              "user",
+              "user_background",
+              "system"
+            ],
+            "description": "Which account and session runs it.",
+            "default": "user"
+          },
+          "env_file": {
+            "type": "string",
+            "description": "A file of NAME=value lines for the scheduled run."
+          }
+        },
+        "required": [
+          "routine"
+        ],
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "cron"
+            ]
+          },
+          {
+            "required": [
+              "trigger"
+            ]
+          }
+        ]
+      },
+      "description": "When routines run by themselves."
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "additionalProperties": false
+}

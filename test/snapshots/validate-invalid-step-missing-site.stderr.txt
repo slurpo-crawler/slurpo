@@ -1,0 +1,2 @@
+examples/invalid/step-missing-site.yaml:12:30: error: This step would mirror the site "dosc", which is not defined. Sites: docs.
+1 problem in step-missing-site.yaml.

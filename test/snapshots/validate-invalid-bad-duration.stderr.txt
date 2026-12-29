@@ -1,0 +1,2 @@
+examples/invalid/bad-duration.yaml:8:14: error: Not a duration. Write a whole number and a unit: 500ms, 30s, 5m, 4h or 7d. Found text ("5 minutes").
+1 problem in bad-duration.yaml.

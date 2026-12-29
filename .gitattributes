@@ -1,0 +1,7 @@
+# One line-ending form on every system, so snapshot and golden-file tests
+# compare byte for byte on Windows too.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary

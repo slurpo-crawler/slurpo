@@ -1,0 +1,73 @@
+notice: sites.<name>.start_urls is not available yet (mirroring, phase 2).
+        sites.docs.start_urls at examples/full/slurpo.yaml:25:5
+        sites.private-copy.start_urls at examples/full/slurpo.yaml:52:5
+notice: sites.<name>.output is not available yet (mirroring, phase 2).
+        sites.docs.output at examples/full/slurpo.yaml:27:5
+        sites.private-copy.output at examples/full/slurpo.yaml:53:5
+notice: sites.<name>.scope is not available yet (mirroring, phase 2).
+        sites.docs.scope at examples/full/slurpo.yaml:28:5
+notice: sites.<name>.assets is not available yet (mirroring, phase 2).
+        sites.docs.assets at examples/full/slurpo.yaml:29:5
+notice: sites.<name>.rules is not available yet (mirroring, phase 2).
+        presets.wordpress.rules at examples/full/slurpo.yaml:17:5
+        sites.docs.rules at examples/full/slurpo.yaml:32:5
+notice: sites.<name>.max_depth is not available yet (mirroring, phase 2).
+        sites.docs.max_depth at examples/full/slurpo.yaml:30:5
+notice: sites.<name>.limits.max_files is not available yet (mirroring, phase 2).
+        sites.docs.limits.max_files at examples/full/slurpo.yaml:31:15
+notice: sites.<name>.limits.max_file_size is not available yet (mirroring, phase 2).
+        sites.docs.limits.max_file_size at examples/full/slurpo.yaml:31:33
+notice: sites.<name>.user_agent is not available yet (mirroring, phase 2).
+        defaults.user_agent at examples/full/slurpo.yaml:5:3
+notice: sites.<name>.connections is not available yet (mirroring, phase 2).
+        defaults.connections at examples/full/slurpo.yaml:6:3
+notice: sites.<name>.per_host.connections is not available yet (mirroring, phase 2).
+        defaults.per_host.connections at examples/full/slurpo.yaml:7:15
+notice: sites.<name>.per_host.delay is not available yet (mirroring, phase 2).
+        defaults.per_host.delay at examples/full/slurpo.yaml:7:31
+notice: sites.<name>.per_host.jitter is not available yet (mirroring, phase 2).
+        defaults.per_host.jitter at examples/full/slurpo.yaml:7:45
+notice: sites.<name>.timeout is not available yet (mirroring, phase 2).
+        defaults.timeout at examples/full/slurpo.yaml:8:3
+notice: sites.<name>.attempts is not available yet (mirroring, phase 2).
+        defaults.attempts at examples/full/slurpo.yaml:9:3
+notice: sites.<name>.robots is not available yet (mirroring, phase 2).
+        defaults.robots at examples/full/slurpo.yaml:10:3
+notice: sites.<name>.sitemaps is not available yet (mirroring, phase 2).
+        presets.wordpress.sitemaps at examples/full/slurpo.yaml:16:5
+notice: sites.<name>.auth.basic is not available yet (logins, phase 2).
+        sites.private-copy.auth.basic at examples/full/slurpo.yaml:55:7
+notice: sites.<name>.refetch: if-changed is not available yet (updating a mirror, phase 3).
+        defaults.refetch at examples/full/slurpo.yaml:11:3
+notice: sites.<name>.revisit is not available yet (updating a mirror, phase 3).
+        sites.docs.revisit at examples/full/slurpo.yaml:35:5
+notice: sites.<name>.prune is not available yet (updating a mirror, phase 3).
+        sites.docs.prune at examples/full/slurpo.yaml:36:5
+notice: sites.<name>.log is not available yet (run logs, phase 3).
+        defaults.log at examples/full/slurpo.yaml:12:3
+notice: sites.<name>.render is not available yet (browser rendering, phase 4).
+        sites.docs.render at examples/full/slurpo.yaml:37:5
+notice: sites.<name>.auth.session is not available yet (saved browser logins, phase 4).
+        sites.docs.auth.session at examples/full/slurpo.yaml:46:7
+notice: routines.<name> is not available yet (routines, phase 5).
+        routines.nightly at examples/full/slurpo.yaml:89:3
+notice: tools.<name> is not available yet (tools, phase 6).
+        tools.shots at examples/full/slurpo.yaml:60:3
+        tools.thumbs at examples/full/slurpo.yaml:65:3
+        tools.ocr at examples/full/slurpo.yaml:70:3
+        and 2 more
+notice: routines.<name>.steps[].process is not available yet (process steps, phase 6).
+        routines.nightly.steps[1].process at examples/full/slurpo.yaml:95:22
+        routines.nightly.steps[2].process at examples/full/slurpo.yaml:96:23
+        routines.nightly.steps[3].process at examples/full/slurpo.yaml:97:20
+        and 2 more
+notice: routines.<name>.steps[].input is not available yet (process steps, phase 6).
+        routines.nightly.steps[1].input at examples/full/slurpo.yaml:95:38
+        routines.nightly.steps[2].input at examples/full/slurpo.yaml:96:40
+        routines.nightly.steps[3].input at examples/full/slurpo.yaml:97:34
+        and 2 more
+notice: sites.<name>.attach is not available yet (linking tool results into pages, phase 7).
+        sites.docs.attach at examples/full/slurpo.yaml:47:5
+notice: schedules.<name> is not available yet (schedules, phase 8).
+        schedules.nightly-3am at examples/full/slurpo.yaml:111:3
+        schedules.at-login at examples/full/slurpo.yaml:112:3

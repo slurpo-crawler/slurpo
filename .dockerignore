@@ -1,0 +1,15 @@
+# Keep the build context small and free of local-only files.
+.git
+node_modules
+dist
+experiments
+research_notes
+reports
+docs
+test
+testsite
+examples
+.slurpo
+mirrors
+derived
+*.local.yaml

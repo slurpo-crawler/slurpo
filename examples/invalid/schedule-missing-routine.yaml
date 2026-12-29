@@ -1,0 +1,15 @@
+# Invalid on purpose: the schedule names a routine that does not exist.
+version: 1
+
+sites:
+  docs:
+    start_urls:
+      - https://docs.example.com/
+
+routines:
+  nightly:
+    steps:
+      - { mirror: docs }
+
+schedules:
+  every-night: { routine: nightli, cron: "17 3 * * *" }

@@ -1,0 +1,8 @@
+# Invalid on purpose: a duration is a whole number and a unit, such as 5m.
+version: 1
+
+sites:
+  docs:
+    start_urls:
+      - https://docs.example.com/
+    timeout: 5 minutes

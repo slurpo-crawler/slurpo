@@ -1,0 +1,2 @@
+examples/invalid/bad-regex.yaml:9:27: error: Not a valid regular expression: Unterminated group. Found text ("/chapter(").
+1 problem in bad-regex.yaml.

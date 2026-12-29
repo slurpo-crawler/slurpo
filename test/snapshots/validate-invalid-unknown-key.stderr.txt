@@ -1,0 +1,2 @@
+examples/invalid/unknown-key.yaml:8:5: error: Unknown key "max_dept" in sites.docs. Did you mean "max_depth"?
+1 problem in unknown-key.yaml.
