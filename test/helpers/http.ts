@@ -39,7 +39,8 @@ export function testGet(url: string, options: TestGetOptions = {}): Promise<Test
         // Node would put the mapped port into the Host header. The server must see the URL's own.
         headers: { ...options.headers, host: target.host },
         lookup: guardedLookup as never,
-        ...(options.agent ? { agent: options.agent } : {}),
+        // `false` is a connection of its own, closed after the response. Node's shared agent would keep it open.
+        agent: options.agent ?? false,
         ...(secure ? { servername: target.hostname, ...(ca ? { ca } : {}) } : {}),
       },
       (response) => {
