@@ -11,9 +11,15 @@
  * It removes differences of letter case and Unicode form, with the
  * locale-independent functions only. It goes down, up and down again because
  * one pass misses pairs: `ẞ` becomes `ß` first and `ss` only after that.
+ *
+ * The final sigma `ς` becomes `σ`. `toLowerCase` chooses between the two by
+ * the letters around them, and that is the only thing in it that looks beyond
+ * one character. Without the last replacement the start of a folded name would
+ * not always be folded itself, and the choice would follow the Unicode data of
+ * the running Node, in which the class of a neighbouring character can change.
  */
 export function fold(s: string): string {
-  return s.normalize("NFC").toLowerCase().toUpperCase().toLowerCase().normalize("NFC");
+  return s.normalize("NFC").toLowerCase().toUpperCase().toLowerCase().replaceAll("ς", "σ").normalize("NFC");
 }
 
 /**
