@@ -20,7 +20,7 @@ import {
   MARK_NOFOLLOW_SLURPO,
   type Source,
 } from "../types.ts";
-import { splitUrl, URLS_VERSION } from "./normalise.ts";
+import { splitUrl, trimUrl, URLS_VERSION } from "./normalise.ts";
 import { type RuleAnswer, ruleText } from "./rules.ts";
 import { type Anchor, inScope } from "./scope.ts";
 
@@ -233,10 +233,8 @@ export function fingerprint(s: SiteSettings, anchors: readonly Anchor[]): string
  * password and be refused for something else.
  */
 export function rejectedText(text: string): string {
-  // The same characters that `normalise` removes, so nothing hides a user name from the next step.
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the URL standard strips C0 controls and spaces at both ends.
-  const trimmed = text.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, "").replace(/[\t\n\r]/g, "");
-  return trimmed
+  // Trimmed as `normalise` does it, so nothing hides a user name from the next step.
+  return trimUrl(text)
     .replace(/^(https?:[/\\]*|(?:[a-z][a-z0-9+.-]*:)?[/\\]{2,})[^/\\?#]*@/i, "$1***@")
     .slice(0, 200)
     .toWellFormed();

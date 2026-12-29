@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
-import { bareHost, bareHostOf, MAX_URL_LENGTH, NORMALISE_VERSION, normalise, originOf, readable, readLocation, splitUrl, tidy, URLS_VERSION } from "../../src/core/urls/normalise.ts";
+import { rejectedText } from "../../src/core/urls/decide.ts";
+import { bareHost, bareHostOf, MAX_URL_LENGTH, NORMALISE_VERSION, normalise, originOf, readable, readLocation, splitUrl, tidy, trimUrl, URLS_VERSION } from "../../src/core/urls/normalise.ts";
 import { repoRoot } from "../helpers.ts";
 import { code, specSection, specTable, specText } from "./spec-tables.ts";
 
@@ -40,8 +41,11 @@ describe("normalise", () => {
 
   test("tidy and normalise are the code printed in the specification", () => {
     const file = readFileSync(path.join(repoRoot, "src/core/urls/normalise.ts"), "utf8").replace(/^ *\/\/.*\r?\n/gm, "");
-    const printed = specSection("### The function");
-    for (const name of ["tidy", "normalise"]) {
+    // The document may still print the first form of the trimming, a pattern that took quadratic time.
+    // `trimUrl` replaces that one line. Once the document prints `trimUrl`, it is compared too.
+    const firstForm = String.raw`text.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, "").replace(/[\t\n\r]/g, "")`;
+    const printed = specSection("### The function").replace(firstForm, "trimUrl(text)");
+    for (const name of printed.includes("function trimUrl(") ? ["tidy", "trimUrl", "normalise"] : ["tidy", "normalise"]) {
       const body = (text: string): string | undefined => new RegExp(`function ${name}\\([\\s\\S]*?\\n}`).exec(text)?.[0].replaceAll("\r", "");
       assert.ok(body(printed), `${name} is printed`);
       assert.equal(body(file), body(printed));
@@ -90,6 +94,25 @@ describe("normalise", () => {
       assert.ok(!/%(?![0-9A-F]{2})/.test(result.url), `${JSON.stringify(text)} gave ${result.url}`);
       assert.ok(result.url.length <= MAX_URL_LENGTH);
     }
+  });
+
+  test("very long runs of white space take linear time", () => {
+    const run = " ".repeat(500_000);
+    const from = performance.now();
+    assert.equal(url(`https://example.com/a${run}b`), "!too-long");
+    assert.equal(url(`${run}https://example.com/a`), "https://example.com/a");
+    assert.equal(url(`https://example.com/a${run}`), "https://example.com/a");
+    assert.equal(url(`https://example.com/a${"\n".repeat(500_000)}b`), "https://example.com/ab");
+    assert.equal(rejectedText(`https://user:pw@example.com/${run}b`).length, 200);
+    // A fraction of a second. The pattern that was here first needed more than a minute.
+    assert.ok(performance.now() - from < 10_000);
+  });
+
+  test("trimUrl takes C0 controls and spaces from the ends, and tabs and line breaks from anywhere", () => {
+    assert.equal(trimUrl("\0\x1F \t a\t b\r\n\0c \n\x01"), "a b\0c");
+    assert.equal(trimUrl("\u00A0a\x7F"), "\u00A0a\x7F");
+    assert.equal(trimUrl(" \n "), "");
+    assert.equal(trimUrl(""), "");
   });
 
   test("tidy on its own", () => {

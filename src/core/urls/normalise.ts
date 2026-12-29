@@ -42,13 +42,26 @@ export function tidy(part: string): string {
 }
 
 /**
+ * Removes what the URL standard removes before it reads a text: C0 controls
+ * and spaces at both ends, and tabs and line breaks anywhere. The ends are
+ * found with a loop, because a pattern for the end of a text tries every run of
+ * spaces inside it, and a page can hold a very long one.
+ */
+export function trimUrl(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && text.charCodeAt(start) <= 0x20) start += 1;
+  while (end > start && text.charCodeAt(end - 1) <= 0x20) end -= 1;
+  return text.slice(start, end).replace(/[\t\n\r]/g, "");
+}
+
+/**
  * Takes a text as it stood in a page, after entities are decoded, and the base
  * URL to resolve it against. Returns the normalised URL or a rejection code.
  * Applying it twice gives the same result as applying it once.
  */
 export function normalise(text: string, base?: string): { url: string } | { error: Rejection } {
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the URL standard strips C0 controls and spaces at both ends.
-  const trimmed = text.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, "").replace(/[\t\n\r]/g, "");
+  const trimmed = trimUrl(text);
   const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(trimmed)?.[1];
   if (scheme !== undefined && !/^https?$/i.test(scheme)) return { error: "bad-scheme" };
   let parsed: URL;
