@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import dns from "node:dns";
+import net from "node:net";
 import { after, before, describe, type TestContext, test } from "node:test";
-import { getCACertificates } from "node:tls";
-import { Agent, buildConnector, request } from "undici";
-import { httpGet } from "../../src/core/http/client.ts";
+import tls, { getCACertificates } from "node:tls";
+import { Agent, request } from "undici";
+import { createGuardedConnector, httpGet } from "../../src/core/http/client.ts";
 import {
   assertHostAllowed,
   assertUrlAllowed,
@@ -17,6 +19,7 @@ import {
 } from "../../src/core/http/guard.ts";
 import { type LoggedRequest, startTestsite, TEST_CA_FILE, type Testsite } from "../../testsite/server.ts";
 import { testGet } from "../helpers.ts";
+import { bytesOf, failureOf, get, openClient } from "./helpers.ts";
 
 const originals = new WeakMap<TestContext, Map<string, string | undefined>>();
 
@@ -325,48 +328,109 @@ describe("with the port map and the authority set, the guard refuses as before",
       assert.deepEqual(await lookup(host, { all: true }), [{ address: "127.0.0.1", family: 4 }], host);
     }
   });
+});
 
-  test("a client built as engine.md 4.1 describes cannot reach a real host either", async (t) => {
+/** An undici agent with the connector of the client and nothing else of it: without the check of the URL that comes first there. */
+function guardedAgent(): Agent {
+  return new Agent({ allowH2: false, pipelining: 1, connect: createGuardedConnector().connect });
+}
+
+/** URLs of hosts that are not this machine: names, addresses in every spelling, and names that only look like a test host. */
+const OUTSIDE_URLS = [
+  ...OUTSIDE.flatMap((host) => [`http://${host}/`, `https://${host}/x`, `http://${host}:8080/`]),
+  "http://192.0.2.1/",
+  "https://192.0.2.1:443/",
+  "https://[2001:db8::1]/",
+  "http://[2001:db8::1]:8080/",
+  "http://[::ffff:8.8.8.8]/",
+  "http://[::]/",
+  // Other spellings of 192.0.2.1 and 8.8.8.8, which the URL parser turns into dotted form.
+  "http://3221225985/",
+  "http://0x8.0x8.0x8.0x8/",
+];
+
+describe("the HTTP client under the guard", () => {
+  let site: Testsite;
+  before(async () => {
+    site = await startTestsite();
+    Object.assign(process.env, site.env);
+  });
+  after(async () => {
+    for (const name of Object.keys(site.env)) delete process.env[name];
+    await site.close();
+  });
+
+  /** Counts every connection and every lookup that Node is asked for, and lets none of them happen. */
+  const watchNetwork = (t: TestContext): (() => number) => {
+    const forbidden = (): never => {
+      throw new Error("The network was used.");
+    };
+    const mocks = [
+      t.mock.method(net, "connect", forbidden),
+      t.mock.method(net.Socket.prototype, "connect", forbidden),
+      t.mock.method(tls, "connect", forbidden),
+      t.mock.method(dns, "lookup", forbidden),
+    ];
+    return () => mocks.reduce((sum, mock) => sum + mock.mock.callCount(), 0);
+  };
+
+  test("refuses every host that is not this machine, and opens no connection and asks no name server for it", async (t) => {
+    const client = openClient(t);
+    const used = watchNetwork(t);
+    for (const url of OUTSIDE_URLS) {
+      const error = await failureOf(client.request(get(url)));
+      assert.ok(error instanceof OfflineGuardError, `${url}: ${String(error)}`);
+      // With the port, so it is the check of the URL that spoke, before undici was asked at all.
+      assert.equal(error.target, new URL(url).host);
+    }
+    assert.equal(used(), 0);
+    assert.equal(site.log.length, 0, "and none was sent to the test website in its place");
+  });
+
+  test("the connector refuses them by itself, without the check of the URL", async (t) => {
     const agent = guardedAgent();
-    t.after(() => agent.close());
-    // The two addresses are from the ranges kept for documentation. A host written
-    // as an address is never looked up, so the connector itself must refuse it.
-    for (const url of ["http://example.com/", "https://example.com/", "https://slurpo.test.example.com/", "http://192.0.2.1/", "https://[2001:db8::1]/"]) {
-      await assert.rejects(request(url, { dispatcher: agent }), (error: unknown) => {
-        // undici hands the guard's error on, alone or as the cause of its own.
-        const found = error instanceof OfflineGuardError ? error : (error as { cause?: unknown }).cause;
-        assert.ok(found instanceof OfflineGuardError, `${url}: ${String(error)}`);
-        return true;
-      });
+    t.after(() => agent.destroy());
+    const used = watchNetwork(t);
+    for (const url of OUTSIDE_URLS) {
+      const error = await failureOf(request(url, { dispatcher: agent }));
+      assert.ok(error instanceof OfflineGuardError, `${url}: ${String(error)}`);
+    }
+    assert.equal(used(), 0);
+  });
+
+  test("a redirect to another machine is not followed, and its target is refused when it is asked for", async (t) => {
+    const targets = ["http://192.0.2.1/", "https://example.com/", "//[2001:db8::1]/x"];
+    const redirects = await startTestsite({
+      scenarios: {
+        probe: {
+          description: "",
+          handle: (_, response, { path }) => {
+            response.writeHead(302, { location: targets[Number(path.slice(1))] as string, "content-length": 0 }).end();
+            return true;
+          },
+        },
+      },
+    });
+    t.after(() => redirects.close());
+    const client = openClient(t);
+    for (const [i, target] of targets.entries()) {
+      const url = redirects.hostUrl("probe", `/${i}`);
+      const answer = await client.request(get(url));
+      assert.deepEqual([answer.status, answer.header("location")], [302, target]);
+      answer.cancel();
+      assert.ok((await failureOf(client.request(get(new URL(target, url).href)))) instanceof OfflineGuardError, target);
+    }
+    assert.equal(redirects.log.length, targets.length);
+  });
+
+  test("the guard is asked for every request, not once for a client", async (t) => {
+    const client = openClient(t);
+    for (let i = 0; i < 3; i++) {
+      assert.equal((await bytesOf(await client.request(get("http://http.slurpo.test/status/200")))).toString(), "status 200");
+      assert.ok((await failureOf(client.request(get("http://example.com/")))) instanceof OfflineGuardError);
     }
   });
 });
-
-/**
- * An undici agent whose connections go through the guard: the check of the
- * host, the lookup, the test port map and the test certificate authority.
- * This is the connector that docs/spec/engine.md, section 4.1, asks of
- * src/core/http/client.ts.
- */
-function guardedAgent(): Agent {
-  const ca = testCertificateAuthorities();
-  const connect = buildConnector({ lookup: guardedLookup as never, ...(ca ? { ca } : {}) });
-  return new Agent({
-    allowH2: false,
-    pipelining: 1,
-    connect: (options, callback) => {
-      try {
-        // Before anything else: `guardedLookup` is not asked about a host that is written as an address.
-        assertHostAllowed(options.hostname);
-      } catch (error) {
-        callback(error as Error, null);
-        return;
-      }
-      const asked = options.port === "" ? (options.protocol === "https:" ? 443 : 80) : Number(options.port);
-      connect({ ...options, port: String(testPort(options.hostname, asked)) }, callback);
-    },
-  });
-}
 
 describe("through the test maps to the test website", () => {
   let site: Testsite;
@@ -417,7 +481,7 @@ describe("through the test maps to the test website", () => {
     });
   });
 
-  test("an undici client built as engine.md 4.1 describes reaches it over both schemes", async (t) => {
+  test("the connector of the client reaches it over both schemes", async (t) => {
     const agent = guardedAgent();
     t.after(() => agent.close());
     for (const url of ["http://basic.slurpo.test/about.html", "https://basic.slurpo.test/about.html", "https://www.scope.slurpo-other.test/_scenarios"]) {
