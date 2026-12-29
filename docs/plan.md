@@ -218,7 +218,7 @@ Each decision has its reason and the strongest alternative. "Changes if" says wh
 | D2 | Slurpo's own crawl engine from phase 2; no external engine adapter. | Section 2. Ordered rules, update modes, resume, a file index and logged-in rendering all need engine internals. | Wrap SiteOne or HTTrack first, as the report proposed. | E1 shows the spike missing far more than Wget and SiteSucker on the real sites with no clear fix. Then add an HTTrack adapter as a second engine. |
 | D3 | HTTP-first. The browser renders only sites or URL patterns that ask for it. | All five target sites serve complete HTML. Browser crawling is about ten times slower and heavier. | Browser for everything, as Browsertrix does. | Most future target sites turn out to be JavaScript applications. |
 | D4 | Keep server-sent HTML and CSS in the state folder and generate the mirror from them. | Exact change detection, repeatable localizing, repeatable linking of derived files. | Rewrite files in place, as Wget and SiteSucker do. | The doubled disk use for HTML and CSS becomes a real problem. Then add compression before changing the model. |
-| D5 | State in SQLite through `node:sqlite`, one database per site, in WAL mode. | Tens of thousands of URLs per site need an indexed, crash-safe store. Built into Node, so no native add-on. | `better-sqlite3` (native add-on, stable API). | E5 finds `node:sqlite` too slow, lossy after a kill, or changed incompatibly. The store sits behind one module so the swap is local. |
+| D5 | State in SQLite through `node:sqlite`, one database per site, in WAL mode. | Tens of thousands of URLs per site need an indexed, crash-safe store. Built into Node, so no native add-on. | `better-sqlite3` (native add-on, stable API). | E5 finds `node:sqlite` too slow, lossy after a kill, or changed incompatibly. The store sits behind one module so the swap is local. **After E5 it stays** (see the result under E5 in section 7). Revisit if a real crawl is bound by the store, meaning that hosts with work times `connections` approaches 500 saves a second. (changed after E5) |
 | D6 | YAML 1.2 project file, parsed with the `yaml` package, validated by Zod schemas, with a JSON Schema generated from them for editors. | Comments, nested steps, regexes in single quotes without double escaping. The `yaml` package keeps comments on edit and gives line numbers for errors. Zod exports JSON Schema. | TOML: safer in-place editing in Rust, which no longer matters. | Comment-preserving edits prove unreliable in the GUI phase. Then the GUI writes whole sections, not single values. |
 | D7 | Ordered include/exclude rules where the first match wins, then scope, then an assets rule. | One model that can express SiteSucker's fixed order and more. | Copy SiteSucker's order exactly. | Import in phase 10 finds SiteSucker behaviour that this model cannot express. |
 | D8 | Regular expressions use JavaScript syntax and search anywhere in the URL unless anchored. | Native, fast, supports look-around. | ICU syntax through a WebAssembly engine, for exact SiteSucker compatibility. | Imported SiteSucker patterns often fail to translate. |
@@ -417,7 +417,7 @@ Global options: `--project <folder or file>` (default: the nearest `slurpo.yaml`
 | `slurpo mirror <site> [--max-files N] [--fresh] [--dry-run]` | Crawls one site and localizes it. `--fresh` discards the site's state first. `--refetch <url or pattern>` (phase 3) forces chosen URLs to be fetched again. | 2, 3 |
 | `slurpo get <url>… [--output <folder>]` | One-off mirror with default settings and no project file. | 2 |
 | `slurpo localize <site>` | Regenerates the browsable pages from stored originals. | 2 |
-| `slurpo serve <site> [--port N]` | Serves a mirror on `127.0.0.1` for viewing. | 2 |
+| `slurpo serve <site> [--port N]` | Serves a mirror on `127.0.0.1` for viewing. `slurpo serve --dir <folder>` serves any mirror folder, such as one made by `slurpo get`. (changed by the Phase 2 specifications) | 2 |
 | `slurpo status [site]` | Shows counts, last run and any run in progress. | 3 |
 | `slurpo ctl pause\|resume\|stop\|stop-adding\|skip <url>\|next` | Controls a run in progress. `next` (phase 5) ends the current step and moves on. | 3, 5 |
 | `slurpo report <site> [--files]` | Prints the last crawl's errors, skipped hosts and suggestions. `--files` lists every saved file with its URL. | 3 |
@@ -508,6 +508,7 @@ Anything marked **needs the owner's OK** installs software or runs a downloaded 
 - **Pass.** At least 5,000 URL inserts per second, lookups under 1 ms, no corruption, reader never blocked for more than a second.
 - **Time box.** Two hours, at the start of phase 2.
 - **Changes the plan if:** it fails. Then use `better-sqlite3`, and note that the desktop app and Docker images must ship its native add-on.
+- **Result (29 December 2026, `docs/experiments/e5.md`).** D5 stands: Slurpo keeps `node:sqlite`, by the lead architect's decision. No damage and no lost commit in 80 kills; lookups at most 0.23 ms at the 99th percentile on 500,000 URLs. By the letter the outcome above applied, for the insert mark alone: the final design reached 1,346 URL inserts a second against 5,000. That mark stood for "the binding is fast enough" and was set with batched writes in mind, and in batches the baseline passed it (5,960). The final design writes one transaction per answer for crash safety. Its 1,077 saves a second compare with a need of about 20 for 20 hosts and 256 for the most hosts the frontier holds open. The costs E5 isolated are transactions and `checkpoint_fullfsync`, which another binding to the same SQLite would pay too, and `better-sqlite3` was not measured. E5 also found that a reader could wait over a second and could let the WAL file grow to gigabytes. `docs/spec/state-store.md` answers with rules for readers, kept counts, an index for the file index and limits on the WAL, and its section 14 has the marks that replace the pass marks above. Power loss, Windows and Linux were not tested. (changed after E5)
 
 ### E6. Saving browser-rendered pages
 
@@ -599,24 +600,26 @@ Phase 8 can move ahead of phase 6 if unattended runs matter sooner than processi
 **Scope**
 - HTTP client on `undici`: per-host connection limit and delay, manual redirect handling, timeouts, retries (timeouts, connection errors, 429, 502, 503, 504), streaming to disk, size limits, character-set detection.
 - URL normalising and the decision order of section 5: rules, scope, assets.
-- `robots.txt`, the robots meta tag, `X-Robots-Tag` and `rel="nofollow"`, with the three `robots` values of D21.
+- `robots.txt`, the robots meta tag, `X-Robots-Tag` and `rel="nofollow"`, with the three `robots` values of D21. `robots.txt` is read by Slurpo's own parser, not by the `robots-parser` package. (changed by the Phase 2 specifications)
 - Sitemap seeding from `robots.txt` and `sitemaps: true`, including sitemap index files.
-- Link extraction from HTML (SiteSucker's tag list, `srcset`, `data-src`, `data-srcset`, inline `style`, meta refresh, `<base>`) and CSS (`url()`, `@import`).
+- Link extraction from HTML (SiteSucker's tag list, `srcset`, `data-src`, `data-srcset`, inline `style`, meta refresh, `<base>`) and CSS (`url()`, `@import`). A form's action is followed only for a GET form. A `link` element is fetched only for the `rel` values a page needs to display and for `next` and `prev`. Other `data-*` URLs are classed as page or needed file by their extension. A frame is a page, not a needed file. (changed by the Phase 2 specifications)
 - The state store and the store of original HTML and CSS.
 - File naming as in section 3.
-- The localizer, with `integrity` and `crossorigin` attributes removed so pages work offline.
+- The localizer, with `integrity` and `crossorigin` attributes removed so pages work offline. It also removes `<base href>`, disarms a Content-Security-Policy `meta`, inserts a character-set declaration when one is missing, and converts UTF-16 and ISO-2022-JP pages to UTF-8 in the mirror. The inserted `meta` and the disarmed policy are stated exceptions of the "structure unchanged" test. (changed by the Phase 2 specifications)
 - Limits: `max_depth`, `limits.max_files`, file sizes, a URL length cap of 2,000 characters, and a guard against URLs that repeat a path segment three or more times.
 - Auth: `basic`, `headers`, `cookies_file`.
 - `slurpo mirror`, `slurpo get`, `slurpo localize`, `slurpo serve`, and an end-of-run summary.
 - `robots.txt` is fetched before a host's first page, and requests carry a `Referer` header.
 - A second run fetches only what is missing, so an interrupted crawl continues.
+- Every file write is temp-file-then-rename, and each site has one writer lock. (changed by the Phase 2 specifications: moved here from phase 3)
+- Back-off inside a run: after 429 or 503 the whole host waits for `Retry-After`, a host is closed for the rest of the run after repeated failures, and `Crawl-delay` from `robots.txt` is obeyed. (changed by the Phase 2 specifications: moved here from phase 3)
 
-**Left out:** refetching changed pages, pruning, pause and other controls (phase 3); browser rendering and form login (phase 4); path replacement, patterns and file-type filters (phase 9).
+**Left out:** refetching changed pages, pruning, remembering a slower pace between runs, pause and other controls (phase 3); browser rendering and form login (phase 4); path replacement, patterns and file-type filters (phase 9). (changed by the Phase 2 specifications)
 
 **Tasks**
 1. Run E5.
-2. Write `docs/spec/urls-and-rules.md` (normalising, the decision order, redirects, robots), `docs/spec/naming.md` (with a table of at least 80 URL-to-path cases), `docs/spec/state-store.md` (tables, states, what is written when) and `docs/spec/localize.md` (what is rewritten, how bytes are preserved).
-3. Implement in this order, each with tests: naming, URL rules, state store, HTTP client, extractors, frontier, localizer, commands.
+2. Write `docs/spec/urls-and-rules.md` (normalising, the decision order, redirects, robots), `docs/spec/naming.md` (with a table of at least 80 URL-to-path cases), `docs/spec/state-store.md` (tables, states, what is written when) and `docs/spec/localize.md` (what is rewritten, how bytes are preserved). Then `docs/spec/engine.md`: the module map, the crawl loop that ties the four together, the HTTP client, the commands, events and exit codes, and the work packages. (changed by the Phase 2 specifications)
+3. Implement in this order, each with tests: naming, URL rules, state store, HTTP client, extractors, frontier, localizer, commands. `docs/spec/engine.md`, section 5, splits this into work packages, says which can be built at the same time, and where they are joined. (changed by the Phase 2 specifications)
 4. Add scenarios `assets`, `scope`, `robots`, `sitemap`, `redirects`, `names`, `encoding`, `auth-basic`, `traps` and `big` to the test website.
 5. Golden-mirror tests: the expected output tree for each scenario is committed and compared file by file.
 6. Manual run on sites B and E with `--max-files 300`; write up in `docs/experiments/phase2-real-sites.md`.
@@ -631,7 +634,7 @@ Phase 8 can move ahead of phase 6 if unattended runs matter sooner than processi
 **Acceptance checks**
 - `npm test` passes the golden-mirror tests for all scenarios above on all three systems, and the produced trees are identical across systems.
 - For every scenario, a test serves the mirror with `slurpo serve`, reads every HTML and CSS file and asserts that every local link resolves and that no link to a saved URL still points at the test website.
-- Scenario `big` (5,000 generated pages): the test kills the process with `kill -9` after two seconds and runs it again. The final tree equals the uninterrupted golden tree, and the test website's request log shows no URL fetched twice.
+- Scenario `big` (5,000 generated pages): the test kills the process with `kill -9` after two seconds and runs it again. The final tree equals the uninterrupted golden tree, and the test website's request log shows that no recorded URL is asked again; the requests in flight at the kill, at most `connections` of them, may be asked twice. (changed by the Phase 2 specifications)
 - Under default settings the request log shows one connection per host at a time and gaps of at least 900 ms, and zero requests to paths disallowed by `robots.txt`. (Changed with D17 after E1.)
 - Scenario `robots` with `robots: pages-only`: the request log shows the script under a disallowed path that a page needs, shows no disallowed page, and shows neither once a rule names `Slurpo`. With `robots: obey` the script is not requested.
 - Scenario `names` (URLs containing `CON`, `a:b`, trailing dots, 300-character names, names differing only by case): every file exists on the Windows runner.
@@ -651,14 +654,14 @@ Phase 8 can move ahead of phase 6 if unattended runs matter sooner than processi
 - Counts of new, changed, unchanged, gone and failed URLs per run. These feed `changed(<step>)` in routines.
 - `prune: true`: a local file is deleted only after its URL returned 404 or 410 on two runs in a row, and never when more than 20% of a site would go, unless `--force-prune`.
 - URLs that failed last time are tried again each run, and a successful retry replaces any saved error page. `--refetch` forces chosen URLs.
-- Back-off on 429, 502, 503 and 202 with `Retry-After`, and `Crawl-delay` from `robots.txt`. Each delay event says what caused it. The next request to that host waits for `Retry-After`, not for the normal delay. The host's delay is then doubled, kept for the rest of the run and stored, so the next run starts at the slower pace. (Added after E1: three quick 429s in a row are what stopped the spike on site A.)
+- Back-off on 429, 502, 503 and 202 with `Retry-After`, and `Crawl-delay` from `robots.txt`. Each delay event says what caused it. The next request to that host waits for `Retry-After`, not for the normal delay. The host's delay is then doubled, kept for the rest of the run and stored, so the next run starts at the slower pace. (Added after E1: three quick 429s in a row are what stopped the spike on site A.) (changed by the Phase 2 specifications: waiting for `Retry-After` after 429 and 503, closing a host after repeated failures, and `Crawl-delay` are built in phase 2. What stays here is 202 with `Retry-After`, the doubled delay, and storing it so the next run starts slower.)
 - Challenge detection (for example the `cf-mitigated: challenge` header): mark blocked, stop the site after five in a row, exit 5.
 - `limits.max_error_rate` and exit code 3.
 - Run records and logs for `mirror`, with the log kinds of section 5.
 - `slurpo report`, with `--files` to list each saved file and its URL, and with suggestions: asset hosts that were skipped, links blocked by robots or nofollow, files that pages need but `robots.txt` kept out (naming `robots: pages-only` as the setting that fetches them), pages that look empty without JavaScript.
 - A control channel (Unix socket, or named pipe on Windows) in the state folder, and `slurpo ctl` and `slurpo status`.
 - Incremental localizing: only pages whose own content or link targets changed are rewritten.
-- Every file write is temp-file-then-rename. One lock per site.
+- Every file write is temp-file-then-rename. One lock per site. (changed by the Phase 2 specifications: both are built in phase 2. Phase 3 keeps them through updates, where a file is replaced and not only added.)
 
 **Left out:** routines, schedules, the browser.
 
@@ -1086,7 +1089,7 @@ Phase 8 can move ahead of phase 6 if unattended runs matter sooner than processi
 Tests never contact a real site. They use a test website that lives in `testsite/` and is started by the test runner on `127.0.0.1` with a free port.
 
 - **Scenarios.** Each scenario is a small fixture site: a folder of files plus, where needed, a few lines of code for behaviour that static files cannot show (redirects, validators, delays, logins).
-- **Host names.** Scenarios that need several hosts use names under `slurpo.test` (for example `www.slurpo.test`, `cdn.slurpo.test`). Slurpo's HTTP client has a test-only host map that sends these to the loopback address, and the browser is started with the matching resolver rule. No DNS or hosts-file change is needed.
+- **Host names.** A scenario is crawled as `http://<scenario>.slurpo.test/` and `https://<scenario>.slurpo.test/`, without a port, so mirror paths are the same on every run. More hosts of one scenario are labels in front (`www.scope.slurpo.test`, `cdn.assets.slurpo.test`), and a host of another site is `<scenario>.slurpo-other.test`. Slurpo's HTTP client has a test-only map that sends these names and their ports to the test website on the loopback address, and the browser is started with the matching resolver rule. The test website also listens with TLS, using a test certificate committed under `testsite/tls/`. No DNS or hosts-file change is needed. (changed by the Phase 2 specifications: `docs/spec/engine.md`, sections 4.1 and 4.7)
 - **Request log.** `GET /_log` returns every request the test website has received, so tests can assert what was and was not fetched, how many connections were open, and the gaps between requests.
 - **Control.** `POST /_control` lets a test change, add or remove pages between runs and move the test website's clock.
 - **Offline guard.** The test runner sets `SLURPO_TEST_OFFLINE=1`. With it, the HTTP client refuses any address that is not loopback, and the browser blocks every non-loopback request. A test that tried to reach a real site would fail.
@@ -1504,7 +1507,7 @@ The full SiteSucker feature list is covered by section 10: every row of the repo
 - Sites are called `sites`, not `projects` as in the report, because the folder is the project.
 - Minimum Node is 24.15 (for `node:sqlite` at release-candidate level). CI also runs Node 26.
 - Tests use Node's built-in runner; no test framework is added.
-- Libraries: `yaml`, `zod`, `undici`, `parse5`, `css-tree`, `tough-cookie`, `robots-parser`, `tldts`, `croner`, `commander`, `playwright-core` (optional). All are MIT, ISC, BSD or Apache-2.0. A phase may swap one for an equivalent if it records why.
+- Libraries: `yaml`, `zod`, `undici`, `parse5`, `css-tree`, `tough-cookie`, `tldts`, `croner`, `commander`, `playwright-core` (optional). `robots-parser` was on this list and is replaced by Slurpo's own parser, as `docs/spec/urls-and-rules.md` records. (changed by the Phase 2 specifications) All are MIT, ISC, BSD or Apache-2.0. A phase may swap one for an equivalent if it records why.
 - Crawlee and website-scraper are not used.
 - Start URLs are depth 0.
 - `www.` and the bare host count as one host.
