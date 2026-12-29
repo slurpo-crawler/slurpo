@@ -192,6 +192,10 @@ sites:
     assert.deepEqual(keysFor("refetch: if-changed"), ["sites.<name>.refetch=if-changed phase 3"]);
     assert.deepEqual(keysFor("modify: localize"), ["sites.<name>.modify=localize phase 2"]);
     assert.deepEqual(keysFor("modify: none"), ["sites.<name>.modify=none phase 9"]);
+    // Every value of robots arrives with mirroring, pages-only included.
+    for (const value of ["obey", "pages-only", "ignore"]) {
+      assert.deepEqual(keysFor(`robots: ${value}`), ["sites.<name>.robots= phase 2"]);
+    }
 
     const fileStart = loadText(t, "version: 1\nsites:\n  a:\n    start_urls: ['file:links.html']\n");
     assert.deepEqual(

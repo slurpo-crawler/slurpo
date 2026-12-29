@@ -111,6 +111,8 @@ How a URL is decided, in order (the full rules are in `docs/spec/urls-and-rules.
 4. A URL that a page needs in order to display is allowed when `assets: anywhere`.
 5. Anything else is blocked.
 
+An allowed URL must still pass `robots.txt`, unless `robots: ignore`. With `robots: pages-only`, a URL fetched only because a page needs it to display (the kinds in rule 4) skips the `robots.txt` check; pages and followed links are still checked.
+
 ### How to ask
 
 | Key | Type | Default | Phase | Merge | Meaning |
@@ -124,7 +126,7 @@ How a URL is decided, in order (the full rules are in `docs/spec/urls-and-rules.
 | `per_host.applies_to` | list of host names | every host | 9 | replace | The hosts the delay covers. `*.example.com` covers subdomains. |
 | `timeout` | duration | `60s` | 2 | replace | For one request. |
 | `attempts` | whole number, 1 or more | `3` | 2 | replace | Tries per URL, counting the first. |
-| `robots` | `obey`, `ignore` | `obey` | 2 | replace | Whether `robots.txt` and robots tags are followed. Rules addressed to `Slurpo` by name are always obeyed. |
+| `robots` | `obey`, `pages-only`, `ignore` | `obey` | 2 | replace | Whether `robots.txt` and robots tags are followed. `obey` applies them to every URL. `pages-only` applies them to pages and followed links, but not to a file fetched only because a page needs it to display. `ignore` applies them to nothing. Rules addressed to `Slurpo` by name are obeyed in every mode. |
 | `nofollow` | `obey`, `ignore` | `obey` | 2 | replace | Whether `rel="nofollow"` links are skipped. |
 | `proxy` | secret string holding a URL | none | 9 | replace | A proxy for this site. |
 | `tls` | map | `{}` | 9 | merge | |

@@ -7,7 +7,7 @@ defaults:                          # apply to every site unless the site overrid
   per_host: { connections: 2, delay: 500ms, jitter: 50% }
   timeout: 60s
   attempts: 3
-  robots: obey                     # obey | ignore
+  robots: obey                     # obey | pages-only | ignore
   refetch: if-changed              # never | always | if-changed
   log: [errors, warnings, summary] # also: media-types, history
 

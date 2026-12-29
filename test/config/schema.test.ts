@@ -132,6 +132,8 @@ scan_attributes: [data-full, data-bg]
 
   const refusedSiteValues: [name: string, body: string, code: string][] = [
     ["scope", "scope: everything", "invalid-value"],
+    ["robots value", "robots: pages", "invalid-value"],
+    ["pages-only for nofollow", "nofollow: pages-only", "invalid-value"],
     ["max_depth negative", "max_depth: -1", "invalid-value"],
     ["max_depth fraction", "max_depth: 1.5", "wrong-type"],
     ["max_files zero", "limits: { max_files: 0 }", "invalid-value"],
@@ -177,6 +179,22 @@ scan_attributes: [data-full, data-bg]
       assert.equal(outcome.problems[0]?.place?.line, 5);
     });
   }
+
+  test("robots takes obey, pages-only and ignore", (t) => {
+    for (const value of ["obey", "pages-only", "ignore"]) {
+      const outcome = loadText(t, site(`robots: ${value}`));
+      assert.deepEqual(outcome.problems, [], value);
+      assert.equal(outcome.project?.resolved.sites.docs?.robots, value);
+    }
+    const preset = loadText(
+      t,
+      "version: 1\ndefaults:\n  robots: ignore\npresets:\n  polite-pages: { robots: pages-only }\nsites:\n  docs:\n    use: [polite-pages]\n    start_urls: [https://docs.example.com/]\n",
+    );
+    assert.equal(preset.project?.resolved.sites.docs?.robots, "pages-only");
+
+    const typo = loadText(t, site("robots: page-only"));
+    assert.equal(typo.problems[0]?.message, 'Expected one of: obey, pages-only, ignore. Found text ("page-only"). Did you mean pages-only?');
+  });
 
   test("start URLs", (t) => {
     assert.deepEqual(loadText(t, "version: 1\nsites:\n  a:\n    start_urls: [https://a.example/, 'http://a.example/x?y=1', 'file:links.html']\n").problems, []);
@@ -360,6 +378,9 @@ describe("the generated JSON Schema", () => {
     const siteKeys = schema.properties.sites.additionalProperties.properties;
     assert.equal(siteKeys.scope?.default, "host");
     assert.deepEqual(siteKeys.scope?.enum, ["host", "subdomains", "directory", "any", "rules-only"]);
+    assert.deepEqual(siteKeys.robots?.enum, ["obey", "pages-only", "ignore"]);
+    assert.equal(siteKeys.robots?.default, "obey");
+    assert.deepEqual(siteKeys.nofollow?.enum, ["obey", "ignore"]);
     assert.equal(typeof siteKeys.timeout?.pattern, "string");
     assert.deepEqual((siteKeys.auth as { oneOf: unknown }).oneOf, [
       { required: ["basic"] },

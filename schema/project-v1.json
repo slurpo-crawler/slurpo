@@ -224,9 +224,10 @@
           "type": "string",
           "enum": [
             "obey",
+            "pages-only",
             "ignore"
           ],
-          "description": "Whether robots.txt and robots tags are followed.",
+          "description": "Whether robots.txt and robots tags are followed. pages-only checks pages and followed links, but not a file fetched only because a page needs it to display.",
           "default": "obey"
         },
         "nofollow": {
@@ -984,9 +985,10 @@
             "type": "string",
             "enum": [
               "obey",
+              "pages-only",
               "ignore"
             ],
-            "description": "Whether robots.txt and robots tags are followed.",
+            "description": "Whether robots.txt and robots tags are followed. pages-only checks pages and followed links, but not a file fetched only because a page needs it to display.",
             "default": "obey"
           },
           "nofollow": {
@@ -1765,9 +1767,10 @@
             "type": "string",
             "enum": [
               "obey",
+              "pages-only",
               "ignore"
             ],
-            "description": "Whether robots.txt and robots tags are followed.",
+            "description": "Whether robots.txt and robots tags are followed. pages-only checks pages and followed links, but not a file fetched only because a page needs it to display.",
             "default": "obey"
           },
           "nofollow": {

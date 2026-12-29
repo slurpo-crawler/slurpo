@@ -323,7 +323,11 @@ const siteSettings = {
   per_host: PerHost.optional(),
   timeout: doc(Duration, "For one request.", "60s").optional(),
   attempts: doc(PositiveInt, "Tries per URL, counting the first.", 3).optional(),
-  robots: doc(z.enum(["obey", "ignore"]), "Whether robots.txt and robots tags are followed.", "obey").optional(),
+  robots: doc(
+    z.enum(["obey", "pages-only", "ignore"]),
+    "Whether robots.txt and robots tags are followed. pages-only checks pages and followed links, but not a file fetched only because a page needs it to display.",
+    "obey",
+  ).optional(),
   nofollow: doc(z.enum(["obey", "ignore"]), 'Whether rel="nofollow" links are skipped.', "obey").optional(),
   proxy: doc(SecretString.min(1), "A proxy URL for this site. May hold secret references.").optional(),
   tls: Tls.optional(),
