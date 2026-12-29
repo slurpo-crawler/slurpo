@@ -118,8 +118,8 @@ How a URL is decided, in order (the full rules are in `docs/spec/urls-and-rules.
 | `user_agent` | string | `Slurpo/<major>.<minor>` of the running program | 2 | replace | The `User-Agent` header. Add a link that explains your mirror, as the example does. |
 | `connections` | whole number, 1 or more | `4` | 2 | replace | Open connections across the whole site. |
 | `per_host` | map | see below | 2 | merge | |
-| `per_host.connections` | whole number, 1 or more | `2` | 2 | replace | Open connections to one host. |
-| `per_host.delay` | duration | `500ms` | 2 | replace | The gap between requests to one host. A longer `Crawl-delay` or `Retry-After` from the server wins. |
+| `per_host.connections` | whole number, 1 or more | `1` | 2 | replace | Open connections to one host. |
+| `per_host.delay` | duration | `1s` | 2 | replace | The gap between requests to one host. A longer `Crawl-delay` or `Retry-After` from the server wins. |
 | `per_host.jitter` | percent | `50%` | 2 | replace | Random variation added to the delay, as a share of it. |
 | `per_host.applies_to` | list of host names | every host | 9 | replace | The hosts the delay covers. `*.example.com` covers subdomains. |
 | `timeout` | duration | `60s` | 2 | replace | For one request. |

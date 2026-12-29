@@ -95,7 +95,7 @@ export function builtinSiteDefaults(): Plain {
     external_depth: 0,
     user_agent: defaultUserAgent(),
     connections: 4,
-    per_host: { connections: 2, delay: "500ms", jitter: "50%" },
+    per_host: { connections: 1, delay: "1s", jitter: "50%" },
     timeout: "60s",
     attempts: 3,
     robots: "obey",

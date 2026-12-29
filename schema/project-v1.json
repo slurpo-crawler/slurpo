@@ -183,13 +183,13 @@
               "type": "integer",
               "minimum": 1,
               "description": "Open connections to one host.",
-              "default": 2
+              "default": 1
             },
             "delay": {
               "type": "string",
               "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
               "description": "The gap between requests to one host.",
-              "default": "500ms"
+              "default": "1s"
             },
             "jitter": {
               "type": "string",
@@ -943,13 +943,13 @@
                 "type": "integer",
                 "minimum": 1,
                 "description": "Open connections to one host.",
-                "default": 2
+                "default": 1
               },
               "delay": {
                 "type": "string",
                 "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
                 "description": "The gap between requests to one host.",
-                "default": "500ms"
+                "default": "1s"
               },
               "jitter": {
                 "type": "string",
@@ -1724,13 +1724,13 @@
                 "type": "integer",
                 "minimum": 1,
                 "description": "Open connections to one host.",
-                "default": 2
+                "default": 1
               },
               "delay": {
                 "type": "string",
                 "pattern": "^(0|[1-9][0-9]*)(ms|s|m|h|d)$",
                 "description": "The gap between requests to one host.",
-                "default": "500ms"
+                "default": "1s"
               },
               "jitter": {
                 "type": "string",

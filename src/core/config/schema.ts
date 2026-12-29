@@ -176,8 +176,8 @@ const Limits = z.strictObject({
 });
 
 const PerHost = z.strictObject({
-  connections: doc(PositiveInt, "Open connections to one host.", 2).optional(),
-  delay: doc(Duration, "The gap between requests to one host.", "500ms").optional(),
+  connections: doc(PositiveInt, "Open connections to one host.", 1).optional(),
+  delay: doc(Duration, "The gap between requests to one host.", "1s").optional(),
   jitter: doc(Percent, "Random variation added to the delay, as a share of it.", "50%").optional(),
   applies_to: doc(z.array(HostName), "The hosts the delay covers. Default: every host.").optional(),
 });

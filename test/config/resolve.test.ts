@@ -20,7 +20,7 @@ describe("merging layers of settings", () => {
     });
     // The defaults the plan fixes (section 13, "Smaller decisions already made").
     assert.equal(site?.connections, 4);
-    assert.deepEqual(site?.per_host, { connections: 2, delay: "500ms", jitter: "50%" });
+    assert.deepEqual(site?.per_host, { connections: 1, delay: "1s", jitter: "50%" });
     assert.equal(site?.timeout, "60s");
     assert.equal(site?.attempts, 3);
     assert.equal(site?.robots, "obey");
@@ -116,7 +116,7 @@ defaults:
 sites:
   docs:
     start_urls: [https://a.example/]
-    per_host: { connections: 1 }
+    per_host: { connections: 3 }
     limits: { max_file_size: 1MB }
     log: [summary]
     render: { materialize: [data], only: [{ regex: 'b' }] }
@@ -124,7 +124,7 @@ sites:
     );
     assert.deepEqual(outcome.problems, []);
     const site = outcome.project?.resolved.sites.docs;
-    assert.deepEqual(site?.per_host, { connections: 1, delay: "2s", jitter: "50%" });
+    assert.deepEqual(site?.per_host, { connections: 3, delay: "2s", jitter: "50%" });
     assert.deepEqual(site?.limits, { max_files: 100, max_file_size: "1MB", max_error_rate: "5%" });
     assert.deepEqual(site?.log, ["summary"]);
     assert.deepEqual(site?.render, {
