@@ -1,7 +1,11 @@
 name: CI
 
 on:
+  # A push to a branch that has a pull request would be built twice, once for
+  # each trigger. So pushes are built on main only, and every other branch is
+  # built through its pull request.
   push:
+    branches: [main]
   pull_request:
 
 permissions:

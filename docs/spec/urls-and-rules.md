@@ -67,7 +67,7 @@ function tidy(part: string): string {
 
 export function normalise(text: string, base?: string): { url: string } | { error: Rejection } {
   const trimmed = text.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, "").replace(/[\t\n\r]/g, "");
-  const scheme = /^([A-Za-z][A-Za-z0-9+.\-]*):/.exec(trimmed)?.[1];
+  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(trimmed)?.[1];
   if (scheme !== undefined && !/^https?$/i.test(scheme)) return { error: "bad-scheme" };
   let parsed: URL;
   try {
@@ -83,6 +83,8 @@ export function normalise(text: string, base?: string): { url: string } | { erro
 ```
 
 Node's `URL` does most of the work, as browsers do. `tidy` adds what the URL standard leaves open, so the result does not depend on the Node version.
+
+In `src/core/urls/normalise.ts` the code stands as printed, with three differences that change no result: `tidy` and `MAX_URL_LENGTH` are exported too, and the type `Rejection` is defined once in `src/core/types.ts` and handed on from here. The same file holds `bareHost`, `bareHostOf` and `originOf` (section 1) and `readLocation` (section 8).
 
 Two version numbers belong to this document. Both are 1.
 
@@ -492,7 +494,7 @@ block  page    https://example.com/logout      rule-exclude: rule 1, exclude reg
 The HTTP client never follows a redirect by itself. A redirect is an answer that produces one discovery.
 
 - **Which answers.** Status 301, 302, 303, 307 and 308 with a `Location` that normalises. All are treated alike, since Slurpo only sends GET. Any other 3xx is an `http-error`. A missing or rejected `Location` is a `bad-redirect`, except that a target rejected as `too-long` or `credentials` keeps that code as detail.
-- **Reading `Location`.** Node gives header bytes as Latin-1. If the bytes are valid UTF-8, read them as UTF-8. If not, percent-encode every byte from 0x80 up. Then normalise against the URL that was asked for. The fragment is dropped.
+- **Reading `Location`.** Node gives header bytes as Latin-1. If the bytes are valid UTF-8, read them as UTF-8. If not, percent-encode every byte from 0x80 up. Then normalise against the URL that was asked for. The fragment is dropped. This is `readLocation(header, requestUrl)` in `src/core/urls/normalise.ts`. It returns the URL or the rejection code; a header that is missing altogether is the caller's case.
 - **What is stored.** A redirect record: the URL, the target and the status. It is stored also when the target is then blocked. A redirecting URL has no file and no path.
 - **The target** is a discovery with the kinds and position of section 3. It goes through the whole decision order. From a start URL it is always allowed, up to the ten hops below. Robots rules of the target's host are checked for every hop, also from a start URL.
 - **Ten hops.** The eleventh redirect in a row is blocked with `redirect-limit`.
@@ -765,6 +767,8 @@ What an observer at the server sees with the defaults: one connection at a time 
 | Certificate error | no | – |
 | A `Content-Encoding` that Slurpo did not ask for | no | – |
 | 500, 202, any other 4xx or 5xx | no | – |
+
+For a failed request, the HTTP client says in `HttpError.retry` whether the table tries it again (`engine.md`, section 4.1): a certificate error and an unasked `Content-Encoding` are the two that are not.
 
 `Retry-After` is a number of seconds or an HTTP date. A date in the past counts as 0. The normal gap always applies on top. Phase 2 makes the host wait for `Retry-After` because three quick 429s in a row are what stopped the spike on site A (E1). The waiting times must be injectable, so tests need not wait.
 

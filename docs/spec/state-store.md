@@ -81,7 +81,9 @@ Three rules shape everything else.
 | `files.ts` | Part files, the raw store, and putting a file in place (section 9). |
 | `lock.ts` | The writer lock (section 11). |
 
-The store imports three pure functions and nothing else from the engine: `fold` and the check that a path is well formed from `src/core/naming/`, and the bare host of a URL from the code of `urls-and-rules.md`.
+The store imports three pure functions and nothing else from the engine: `fold` and the check that a path is well formed (`isWellFormedPath`) from `src/core/naming/fold.ts`, and the bare host of a URL (`bareHostOf`) from `src/core/urls/normalise.ts`. Like every module it may also use the shared types and constants of `src/core/types.ts`.
+
+Every type and interface of this section, of section 6 and of section 13 is in `src/core/store/api.ts`, which holds no behaviour. Other modules import the store's types from that file. `Source` and the three `KIND_` constants are defined once in `src/core/types.ts`, and `api.ts` hands them on.
 
 All operations are synchronous except those that read, write or delete a file, which return promises. `node:sqlite` is synchronous, and one process writes, so two calls made without an `await` between them see the same database.
 
@@ -186,6 +188,10 @@ function openSiteStore(o: {
 
 function openSiteReader(o: { stateDir: string; site: string }): SiteReader | null;   // null: no database
 ```
+
+Both functions are in `site-store.ts`. Their options and signatures are also types in `api.ts` (`OpenSiteStoreOptions`, `OpenSiteReaderOptions`, `OpenSiteStore`, `OpenSiteReader`), so that code and tests can be written against them before the store exists.
+
+The errors are classes in `api.ts`. Each extends `StoreError`, which adds a `code` to `Error`: `store-busy`, `store-version`, `store-corrupt`, `store-state`, `wal-over-limit` and `write-failed`, in the order of the table. A caller tells them apart with `instanceof`.
 
 | Error | When | Exit code the command should use |
 |---|---|---|
@@ -862,7 +868,7 @@ interface PathClaims {
 `claimPaths(fn)` opens a transaction, calls `fn`, and commits. Inside it:
 
 - Reads see the writes made earlier in the same call.
-- `take` computes the key with `fold` and checks that the path is well formed: a relative path with `/`, at least two parts, none of them empty, `.` or `..`, no backslash, no NUL, and not under `_slurpo`. A bad path is a `StoreStateError`. Names come from the web, so the store checks them even though naming already has.
+- `take` computes the key with `fold` and checks that the path is well formed: a relative path with `/`, at least two parts, none of them empty, `.` or `..`, no backslash, no NUL, and not under `_slurpo`, which means that its first part does not fold to `_slurpo`. This is `isWellFormedPath` of `src/core/naming/fold.ts`. A bad path is a `StoreStateError`. Names come from the web, so the store checks them even though naming already has.
 - `take` on a key that another URL holds is a `StoreStateError`. To displace a holder, naming's claim first calls `vacate` on it, then `take` for the winner, then `take` for the old holder with its next candidate.
 - Each `take` writes the `paths` row with the current run number, and `urls.path`.
 - If `fn` throws, for example naming's "no free path", nothing is written.
