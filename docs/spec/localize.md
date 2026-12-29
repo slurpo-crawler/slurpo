@@ -268,6 +268,7 @@ Input: a CSS text. Output: places with their span in that text. Walk the tokens 
 | Anything else | Push and pop the stack on function-tokens, `(` and `)`. |
 
 - Function and at-rule names are compared after `csstree.ident.decode`, in lower case.
+- css-tree ships no TypeScript types. The calls named here (`tokenize`, the token types, and the three decoders) are declared in `src/core/extract/css-tree.d.ts`.
 - Every place is kind `needed`. The code is 31 css-import for the place that follows `@import`, and 30 css-url for all others.
 - Not read: `src()`, `attr()`, the Internet Explorer forms `filter: progid:…(src='a.png')` and `expression()`, and `sourceMappingURL` comments.
 

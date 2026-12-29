@@ -31,7 +31,7 @@ Then: decisions made in the review, and open questions.
 
 All paths are under `src/core/`. "May call" lists the modules a module may import. Nothing imports upwards, and only `store/` touches the database or the files of a site (store 3).
 
-Every module may also import `types.ts`, `clock.ts` and `events.ts`, and the types of `store/api.ts`. The lists do not repeat that. So `urls/normalise.ts` takes the type `Rejection` from `types.ts`, `urls/sitemap.ts` takes `Sha256` and `Millis` from `store/api.ts`, and both still call no other module.
+Every module may also import `types.ts`, `clock.ts` and `events.ts`, and the types of `store/api.ts` and `http/api.ts`. The lists do not repeat that. So `urls/normalise.ts` takes the type `Rejection` from `types.ts`, `urls/sitemap.ts` takes `Sha256` and `Millis` from `store/api.ts`, and both still call no other module.
 
 | Module | Its job, in one sentence | Defined in | May call |
 |---|---|---|---|
@@ -45,14 +45,15 @@ Every module may also import `types.ts`, `clock.ts` and `events.ts`, and the typ
 | `naming/` | Turns a URL and a media type into candidate paths, and claims one. | naming 2 to 6 | `store/api.ts` (types only) |
 | `store/` | Remembers everything about one site and does all file work. | store, all of it | `naming/fold.ts` (`fold`, `isWellFormedPath`), `urls/normalise` (bare host), `node:sqlite` |
 | `http/guard.ts` | Refuses every address that is not this machine when `SLURPO_TEST_OFFLINE=1`. | Section 4 here; built in phase 1 | – |
-| `http/client.ts` | Sends one GET and hands back the status, the headers and the decoded body as a stream. | Section 4 here | `http/guard`, `undici`, `node:zlib` |
+| `http/api.ts` | The interfaces of the HTTP client and of the logins, and the errors they throw. No behaviour. | Sections 4.1 and 4.2 here | `config/secrets` (the type `Secret` only) |
+| `http/client.ts` | Sends one GET and hands back the status, the headers and the decoded body as a stream. | Section 4 here | `http/api.ts`, `http/guard`, `undici`, `node:zlib` |
 | `http/media.ts` | Works out the media type of an answer. | urls 11, naming 4 | `naming/` |
-| `http/auth.ts` | Builds the login headers and keeps the cookie jar. | urls 11, section 4 here | `urls/normalise`, `config/secrets`, `tough-cookie` |
+| `http/auth.ts` | Builds the login headers and keeps the cookie jar. | urls 11, section 4 here | `http/api.ts`, `urls/normalise`, `tough-cookie`. Not `config/secrets`: it is given resolved values and resolves nothing (4.2). |
 | `extract/` | Detects the character set and finds every place in an HTML or CSS document. | localize 2 to 6 | `urls/normalise`, `parse5`, `css-tree` |
 | `localize/` | Rewrites one document, and runs the localize pass over a site. | localize 7 to 10 | `extract/`, `store/api.ts`, `parse5`, `css-tree`. The decisions it needs for `recordLinks` are handed in as a function. |
 | `crawl/pacer.ts` | Says when a host may be asked, and counts open requests. | urls 11 | `clock` |
 | `crawl/retry.ts` | Says whether and when a failed request is tried again, and when a host is closed. | urls 11 | `clock` |
-| `crawl/robots-gate.ts` | Gets, caches and applies `robots.txt` for an origin. | urls 9, section 3 here | `urls/robots`, `http/`, `store/api.ts`, `crawl/pacer` |
+| `crawl/robots-gate.ts` | Gets, caches and applies `robots.txt` for an origin. | urls 9, section 3 here | `urls/robots`, `http/api.ts` (it is handed an `HttpClient` and an `Auth`), `store/api.ts`, `crawl/pacer` |
 | `crawl/frontier.ts` | Holds the open hosts and takes the next URL. | store 12 | `store/api.ts`, `crawl/pacer` |
 | `crawl/job.ts` | Takes one URL from request to recorded outcome. | Section 3 here | Everything above |
 | `crawl/run.ts` | Start-up, seeding, the loop, the end, shutdown. | Section 3 here | Everything above |
@@ -121,7 +122,8 @@ interface SiteSettings {
   timeoutMs: number; attempts: number;
   robots: "obey" | "pages-only" | "ignore"; nofollow: "obey" | "ignore";
   sitemaps: boolean; ambiguousAsFolder: boolean;
-  auth: SiteAuth | null;                             // secret strings, unresolved; cookiesFile absolute
+  auth: SiteAuth | null;                             // secret strings as written, not resolved; cookiesFile absolute.
+                                                     // The command resolves them and builds the logins from them (4.2).
 }
 /** Converts the units and nothing else. The caller has normalised the start URLs (3.1, step 2). */
 function siteSettings(site: ResolvedSite, from: { name: string; projectDir: string; stateDir: string; startUrls: string[] }): SiteSettings;
@@ -217,11 +219,16 @@ function isWellFormedPath(path: string): boolean;                               
 
 // store/ : openSiteStore, openSiteReader, SiteStore, SiteReader as in store 3
 
-// http/client.ts : section 4
+// http/api.ts : types only, sections 4.1 and 4.2. Built by package 0.
+//   HttpRequest, HttpAnswer, HttpClient, HttpClientOptions, HttpError (with HttpErrorCode)
+//   AuthSettings, Auth, CookiesFileResult, AuthSettingsError
+// http/client.ts
+function createHttpClient(o: HttpClientOptions): HttpClient;                         // section 4.1
 // http/media.ts
 /** urls 11 "What counts as a page", then the usual spelling of naming 4. */
 function mediaTypeOf(contentType: string | null, first512: Uint8Array, urlPath: string): string | null;
-// http/auth.ts : section 4
+// http/auth.ts
+function createAuth(o: AuthSettings): Auth;                                          // section 4.2; throws AuthSettingsError
 
 // extract/
 const EXTRACTOR_VERSION = 1;
@@ -254,7 +261,7 @@ interface Pacer {
   holdUntil(bareHost: string, mono: number): void;   // Retry-After: the whole host waits
   forget(bareHost: string): void;                 // only for a host that is ready and has nothing in flight
 }
-function runCrawl(d: { site: SiteSettings; store: SiteStore; http: HttpClient; clock: Clock; emit: EventSink; stop: AbortSignal;
+function runCrawl(d: { site: SiteSettings; store: SiteStore; http: HttpClient; auth: Auth; clock: Clock; emit: EventSink; stop: AbortSignal;
   maxFiles: number | null }): Promise<CrawlEnd>;
 interface CrawlEnd {
   ended: "finished" | "stopped-short" | "stopped" | "login" | "no-start";   // section 3.5
@@ -344,7 +351,7 @@ One process, one thread. The store is synchronous, so two store calls without an
 | # | Step | Call | On failure |
 |---|---|---|---|
 | 1 | Load the project and resolve the site. A key or value that is not built yet stops the command (section 4.8, rule 1). | `openProject`, `findNotAvailable` | Exit 2 |
-| 2 | Build `SiteSettings`. Normalise the start URLs. Check `user_agent` and the `auth.headers` names. Resolve the secrets. Read `auth.cookies_file`. | `normalise`, `resolveSecretString` | Exit 2; a missing secret is exit 5 |
+| 2 | Build `SiteSettings`. Normalise the start URLs. Check `user_agent` and the `auth.headers` names. Resolve every secret reference, once. Build the logins from the resolved values, and read `auth.cookies_file` into their jar (4.2). | `normalise`, `siteSettings`, `resolveSecretString`, `createAuth`, `loadCookiesFile` | Exit 2; a missing secret is exit 5 |
 | 3 | Warn about rules: prefixes that never match, slow regexes, `directory-is-parent`. With `robots: ignore`, say so. | `prefixesThatNeverMatch`, `RuleRunner.trial` | Notes only |
 | 4 | Open the store. With `--fresh` the site's state is deleted first, under the lock. | `openSiteStore({ fresh })` | Busy: exit 4. Newer version or damage: exit 1 |
 | 5 | Start the run. The store marks a run that died, deletes part files, carries out pending moves, makes fetching rows wait again, and checks a sample of the copies. | `startRun({ command })` | Damage: exit 1 |
@@ -436,9 +443,9 @@ A fetch job takes one row from `fetching` to a recorded outcome. Each store call
 | J2 | **`robots.txt` of the origin.** If the gate has no copy younger than 24 hours: ask for it through the pacer, follow up to 5 redirects, read at most 512,000 bytes, store it. If its body differs from the stored one, put the URLs it had blocked back in the queue. The row of J1 stays `fetching` meanwhile. | `crawl/robots-gate` | `getRobots`, `putRobots`, then `requeueBlocked(host, origin, "robots")` | As J1. `robots.txt` is asked again. |
 | J3 | **Unreachable `robots.txt`.** The origin is closed. A row for which `mustBeChecked` is false goes on to J5. Otherwise apply the table of urls 11: on an anchor origin the bare host is closed and the row is given back; on any other origin the row fails. Ends. | `crawl/robots-gate`, `crawl/retry` | `release(id)`; or `failed(id, { retry: true, outcome: "host-closed", status: null, attempts: 0 })`, and under `robots: obey` also `failWaiting(host, origin, "host-closed")` | – |
 | J4 | **Robots check.** `robotsAllows` with the row's kinds. If not allowed: blocked, ends. Set the host's `Crawl-delay` in the pacer (`crawlDelayMs`). | `urls/robots` | `blocked(id, { reason: "robots", detail })` | – |
-| J5 | **Build the request.** `User-Agent`, `Accept`, `Accept-Encoding` (urls 11). `Referer` from the page that held the link: follow `via_id` with `byId` past rows whose source is `redirect`, then apply the table of urls 11. Login headers and cookies from `http/auth` (section 4.2). | `http/auth` | `byId` (read) | – |
+| J5 | **Build the request.** `User-Agent`, `Accept`, `Accept-Encoding` (urls 11). `Referer` from the page that held the link: follow `via_id` with `byId` past rows whose source is `redirect`, then apply the table of urls 11. Login headers and cookies with `auth.headersFor(url)` (section 4.2). | `http/auth` | `byId` (read) | – |
 | J6 | **Ask.** Waits for `pacer.acquire`, then for the headers. A failure or a status of the retry table (urls 11) goes to `crawl/retry`: wait, then J5 again, up to `attempts`. 429 and 503 hold the whole host. When the attempts are used up: failed, ends. When the retry rules close the host, apply urls 11. | `http/client`, `crawl/retry`, `crawl/pacer` | `failed(id, { retry, outcome, status, attempts })` with `retry` by the table of store 5 | As J1. |
-| J7 | **Read the headers.** Store `Set-Cookie`. Then the first of these that applies: | | | |
+| J7 | **Read the headers.** Store `Set-Cookie` with `auth.storeCookies(url, answer.headerAll("set-cookie"))`. Then the first of these that applies: | | | |
 | | a. `X-Robots-Tag` tells Slurpo by name not to keep it: cancel the body, blocked, ends. | `urls/robots` | `blocked(id, { outcome: "robots-tag", status, attempts })` | – |
 | | b. 401: failed, ends. On a start chain the run then ends with exit code 5 (3.5). | | `failed(id, { retry: true, outcome: "auth-required", … })` | – |
 | | c. 301, 302, 303, 307, 308: J8. | | | |
@@ -511,6 +518,8 @@ A second signal makes the CLI end the process at once. That is a kill like any o
 
 `http/client.ts` sends one request and nothing more. Pacing, retries, redirects, robots and cookies are done by its callers.
 
+The interfaces below are in `src/core/http/api.ts`, a file without behaviour that package 0 writes, so that the crawl can be written and tested against a fake client while the real one is built. `client.ts` exports `createHttpClient` and nothing else that another module needs.
+
 ```ts
 interface HttpRequest {
   url: string;                                    // normalised
@@ -528,11 +537,17 @@ interface HttpAnswer {
   cancel(): void;
 }
 /** Thrown by `request`, and by reading `body`. */
-class HttpError extends Error { code: "timeout" | "network-error" | "tls-error"; detail: string }
+class HttpError extends Error {
+  code: "timeout" | "network-error" | "tls-error";
+  detail: string;
+  retry: boolean;                                 // false: not tried again now, whatever attempts are left
+}
 
 function createHttpClient(o: { connectionsPerOrigin: number }): HttpClient;
 interface HttpClient { request(r: HttpRequest): Promise<HttpAnswer>; close(): Promise<void> }
 ```
+
+`retry` carries the one thing the three codes cannot. The retry table of urls 11 tries a `network-error` again, except a `Content-Encoding` that Slurpo did not ask for, which has the same code. So the client sets `retry` to false for that failure and for every `tls-error`, and to true for all others, and `crawl/retry.ts` reads it. `new HttpError(code, detail)` gives false for `tls-error` and true otherwise; the client passes `{ retry: false }` for the encoding.
 
 **Built on `undici`** (8.14 was tried in E1), with one `Agent` for the site:
 
@@ -600,16 +615,47 @@ The connector must itself call `assertHostAllowed(hostname)`, the same check as 
 
 urls 11 says which requests get credentials. This is the rest.
 
+**Who does what.** The command (`ops/mirror.ts`, `ops/get.ts`) resolves every secret reference of the site once, at step 2 of 3.1, before any request. It wraps each value in phase 1's `Secret`, builds one `Auth` for the run with `createAuth`, and hands it to `runCrawl`. `http/auth.ts` implements `Auth`. It is given resolved values only: it never imports `config/secrets`, and never reads the environment or a file. The fetch job and the robots gate call `headersFor` and `storeCookies` and know nothing of where a login came from.
+
+```ts
+// http/api.ts
+interface AuthSettings {
+  startUrls: string[];                            // as written in the project file, normalised: they decide the hosts
+  basic?: { username: Secret; password: Secret }; // resolved
+  headers?: Record<string, Secret>;               // resolved; names as written
+  now?: () => Millis;                             // for the expiry of cookies; default: the machine's time
+}
+interface Auth {
+  /** Authorization, the headers of auth.headers, and Cookie: all that this request gets, by the rules below. */
+  headersFor(url: string): Record<string, string>;
+  /** The jar's cookies for this URL alone, or null. headersFor already includes them. */
+  cookieHeader(url: string): string | null;
+  /** The Set-Cookie lines of an answer. Returns how many cookies are new or have another value. */
+  storeCookies(url: string, setCookie: string[]): number;
+  /** The text of a cookies.txt. The command reads the file. */
+  loadCookiesFile(text: string): { added: number; skippedLines: number[] };
+}
+/** A login setting that cannot be sent. It names the setting, never a value. The command exits with 2. */
+class AuthSettingsError extends Error { setting: string }
+
+// http/auth.ts
+function createAuth(o: AuthSettings): Auth;       // throws AuthSettingsError
+```
+
+- `AuthSettings.startUrls` are the start URLs and not the anchors, because urls 11 gives an anchor that came from a redirect no login.
+- Every run has an `Auth`, also for a site without `auth` and for `slurpo get`: the jar is always kept.
+- **Room for phase 4.** A saved browser session is a third source of cookies beside the file and the answers. It will be one more optional field of `AuthSettings` and one more way to fill the same jar. Nothing else of the interface changes, and nothing is built for it now.
+
 | Topic | Rule |
 |---|---|
-| When secrets are read | Once, at step 2 of 3.1, with `resolveSecretString` and the environment of the command. A missing variable or file ends the command with exit code 5 and names the reference (`project-file.md`, section 10). |
-| Where they live | In memory, inside `Secret` objects, for the length of the run. Never in an event, a log, the database or an error message. |
-| `auth.basic` | `Authorization: Basic` and the base64 of `username:password` as UTF-8. A user name that holds `:` is exit code 2. |
-| `auth.headers` | Each header is added as written. A name that is not a valid header name, a value that a header cannot hold, and the names `Host`, `Connection`, `Content-Length`, `Transfer-Encoding`, `Accept-Encoding` and `User-Agent` are exit code 2. A `Cookie` header given here is joined with the jar's cookies by `; `. |
+| When secrets are read | Once, at step 2 of 3.1, by the command, with `resolveSecretString` and the environment of the command. A missing variable or file ends the command with exit code 5 and names the reference (`project-file.md`, section 10). No request has been made by then. |
+| Where they live | In memory, inside `Secret` objects, for the length of the run: in `AuthSettings`, and inside the `Auth` built from it. `SiteSettings.auth` holds the strings as written, with their references, and never a value. Never in an event, a log, the database or an error message. |
+| `auth.basic` | `Authorization: Basic` and the base64 of `username:password` as UTF-8. A user name that holds `:` is exit code 2: `createAuth` throws `AuthSettingsError`. |
+| `auth.headers` | Each header is added as written. A name that is not a valid header name, a value that a header cannot hold, and the names `Host`, `Connection`, `Content-Length`, `Transfer-Encoding`, `Accept-Encoding` and `User-Agent` are exit code 2: the command checks the names before it resolves anything, and `createAuth` throws `AuthSettingsError` for a resolved value that a header cannot hold. A `Cookie` header given here is joined with the jar's cookies by `; `, in `headersFor`. |
 | Which requests | `auth.basic` and `auth.headers`: only URLs whose bare host and port are those of a start URL as written, and only over `https` when all start URLs of that host are `https` (urls 11). The rule is applied to every request on its own, so a redirect never carries them to another host. `robots.txt` and sitemaps of those hosts get them too. |
-| `auth.cookies_file` | Netscape `cookies.txt`: one cookie per line, seven fields separated by tabs: domain, `TRUE` or `FALSE` for subdomains, path, `TRUE` or `FALSE` for secure, expiry in seconds since 1970 (`0` for none), name, value. A line that starts with `#HttpOnly_` is a cookie with that prefix removed. Other lines that start with `#`, and empty lines, are skipped. A line with fewer than seven fields gives the note `cookies-file-line` with its number, and is skipped. A file that cannot be read is exit code 2. Expired cookies are dropped. |
+| `auth.cookies_file` | Netscape `cookies.txt`: one cookie per line, seven fields separated by tabs: domain, `TRUE` or `FALSE` for subdomains, path, `TRUE` or `FALSE` for secure, expiry in seconds since 1970 (`0` for none), name, value. A line that starts with `#HttpOnly_` is a cookie with that prefix removed. Other lines that start with `#`, and empty lines, are skipped. A line with fewer than seven fields gives the note `cookies-file-line` with its number, and is skipped. A file that cannot be read is exit code 2. Expired cookies are dropped. The command reads the file and passes its text to `loadCookiesFile`, which returns the numbers of the skipped lines; the command sends the notes. |
 | The jar | One `tough-cookie` jar per run, in memory. It is filled from the file, and from the `Set-Cookie` lines of every answer, `robots.txt`, redirects and errors included. The usual cookie rules decide which request gets which cookie; cookies are not limited to the start hosts. Nothing is written to disk in phase 2. |
-| The repeat after a cookie | A URL that redirects to itself is asked once more inside the same job if that answer stored a new cookie (urls 8). It does not count as an attempt. |
+| The repeat after a cookie | A URL that redirects to itself is asked once more inside the same job if that answer stored a new cookie (urls 8): `storeCookies` returned more than 0. It does not count as an attempt. |
 | 401 | On a start chain: the run ends at once, exit code 5, with the `WWW-Authenticate` scheme in the message and no secret. Elsewhere: `auth-required` for that URL. |
 
 ### 4.3 The commands
@@ -821,14 +867,14 @@ Built first, by one agent. Nothing else starts before it is merged.
 
 | | |
 |---|---|
-| Files | `src/core/types.ts`, `clock.ts`, `site.ts`, `events.ts` (the events of 4.5); `src/core/store/api.ts` (every type and interface of store 3, 6 and 13, and the store's error classes; no other code); `src/core/naming/fold.ts` (`fold`, `EXTENSION`, `isWellFormedPath`); `src/core/urls/normalise.ts` (the code printed in urls 2, with `bareHost`, `bareHostOf`, `originOf`, and `readLocation` of urls 8); `src/core/http/guard.ts` (the additions of 4.1); `testsite/server.ts`, `testsite/main.ts`, `testsite/tls/`, `scripts/make-test-certificate.ts`, `testsite/scenarios/basic/project.yaml`; `test/helpers.ts` and `test/helpers/` (4.7); its own tests in `test/foundation/`, `test/naming/fold.test.ts`, `test/urls/normalise.test.ts`, and more in `test/http/guard.test.ts` and `test/testsite/`; `package.json` (the packages of section 6, the scripts `golden:update` and `test:nightly`); `.gitattributes` and `.gitignore` for `test/golden/` and for the files of the scenarios. |
+| Files | `src/core/types.ts`, `clock.ts`, `site.ts`, `events.ts` (the events of 4.5); `src/core/store/api.ts` (every type and interface of store 3, 6 and 13, and the store's error classes; no other code); `src/core/naming/fold.ts` (`fold`, `EXTENSION`, `isWellFormedPath`); `src/core/urls/normalise.ts` (the code printed in urls 2, with `bareHost`, `bareHostOf`, `originOf`, and `readLocation` of urls 8); `src/core/http/guard.ts` (the additions of 4.1); `src/core/http/api.ts` (the interfaces of 4.1 and 4.2, and their two error classes; no other code); `src/core/extract/css-tree.d.ts` (types for the part of css-tree that the extractor and the localizer call); `testsite/server.ts`, `testsite/main.ts`, `testsite/tls/`, `scripts/make-test-certificate.ts`, `testsite/scenarios/basic/project.yaml`; `test/helpers.ts` and `test/helpers/` (4.7); its own tests in `test/foundation/`, `test/naming/fold.test.ts`, `test/urls/normalise.test.ts`, and more in `test/http/guard.test.ts` and `test/testsite/`; `package.json` (the packages of section 6, the scripts `golden:update` and `test:nightly`); `.gitattributes` and `.gitignore` for `test/golden/` and for the files of the scenarios. |
 | Implements | Section 1 "Shared types", 4.1 (guard), 4.5, 4.7 here. |
 | Provides | Every shared type; the store interface as a TypeScript file; the test helpers. |
 | Tested alone | The guard's port map and second domain; the test website on two domains and with TLS; `fakeClock`; `listTree`; that `store/api.ts` compiles. |
 | Size | Medium |
 | Model | The strongest. It fixes every contract, and a slip here is paid for fourteen times. |
 
-Three files change owner when package 0 is merged, each with its test: `urls/normalise.ts` and `test/urls/normalise.test.ts` go to package 2, `naming/fold.ts` and `test/naming/fold.test.ts` to package 1, `http/guard.ts` and `test/http/guard.test.ts` to package 5. `store/api.ts`, `types.ts`, `clock.ts`, `site.ts`, `events.ts`, `testsite/server.ts`, `testsite/tls/` and `test/helpers/` stay with the coordinator: a package that needs a change there asks for it.
+Three files change owner when package 0 is merged, each with its test: `urls/normalise.ts` and `test/urls/normalise.test.ts` go to package 2, `naming/fold.ts` and `test/naming/fold.test.ts` to package 1, `http/guard.ts` and `test/http/guard.test.ts` to package 5. A fourth, `extract/css-tree.d.ts`, goes to package 6, which extends it when it or package 7 needs more of css-tree. `store/api.ts`, `http/api.ts`, `types.ts`, `clock.ts`, `site.ts`, `events.ts`, `testsite/server.ts`, `testsite/tls/` and `test/helpers/` stay with the coordinator: a package that needs a change there asks for it.
 
 `readLocation` is in `urls/normalise.ts`, which package 2 owns, and is used by package 5. So package 0 writes it, and neither of the two has to touch the other's file.
 
@@ -840,10 +886,10 @@ Three files change owner when package 0 is merged, each with its test: `urls/nor
 | 2 | URLs and rules | `src/core/urls/rules.ts`, `scope.ts`, `decide.ts`, and `normalise.ts` from package 0, to which it adds `readable`; `test/urls/` | urls 2 to 7, 12 | 0, `tldts` | The tables of urls 2 (74 rows), 4 (17 rows) and 6 (29 rows, now against `tldts`); properties 2, 3, 4 and 6 of urls 15. `experiments/urls/t-norm.mjs`, `t-decide.mjs`, `t-order.mjs`, `t-misc.mjs` and `vmtest.mjs` become the tests. | Medium | Mid-tier |
 | 3 | Robots and sitemaps | `src/core/urls/robots.ts`, `sitemap.ts`; `test/urls/robots.test.ts`, `sitemap.test.ts` | urls 9, 10 | 0 | The 26 rows of urls 9, the table of the three `robots` values, the marks table, property 5 of urls 15, the `lastmod` forms. `t-robots.mjs` and `t-sitemap.mjs` become the tests. | Small | Mid-tier |
 | 4 | State store | `src/core/store/` (`db.ts`, `schema.ts`, `site-store.ts`, `files.ts`, `lock.ts`), `test/store/` | store, all of it | 0. A three-line claim stands in for naming in its tests. | The 20 transitions and the two code tables of store 5; the 12 invariants after random sequences of calls, the counts and the file index among them; the six reader rules of store 11, as tests that `SiteReader` holds no read transaction after any call returns; `kill -9` after each step of A1 to A8 and B1 to B9 in a child process; the replay of moves, with the cases of naming 6; the lock (`lock-holder.mjs`, `lock-try.mjs`); `startRun` after a run that died; `verifyCopies`; `collectRaw`; the queue queries (`check1.mjs` to `check4.mjs`, `schema.sql`); property 8 of naming 12 once package 1 exists. **As a nightly benchmark, not a unit test:** the twelve marks of store 14 ("Marks the store must meet") on E5's data, starting from the scripts in `experiments/e5/`; and the list "What E5 did not measure" there says what those scripts do not yet cover. | Large | The strongest |
-| 5 | HTTP | `src/core/http/client.ts`, `decode.ts`, `media.ts`, `auth.ts`, and `guard.ts` from package 0; `test/http/` | 4.1, 4.2 here; urls 8 (redirect answers; it calls `readLocation`, which package 0 wrote), 11 (headers, logins, what counts as a page) | 0, `undici`, `tough-cookie` | The test website, with a small scenario of its own (`testsite/scenarios/http/`): each `Content-Encoding`, a body cut short, a slow body, each row of the failure table, the `Location` forms, the `Referer` table (`t-ref.mjs`), the login host rules, a `cookies.txt`, the offline guard. | Medium | Mid-tier, reviewed by the strongest: streams and aborts are easy to get subtly wrong |
-| 6 | Extractor | `src/core/extract/`, `test/extract/` | localize 2 to 6 | 0, `parse5`, `css-tree` | Every row of the tables of localize 4 and 5; the `srcset` and refresh steps; the character-set table; masking; properties 7 to 10 of localize 13. `experiments/localize/proto.mjs` and `cssfind.mjs` are the reference, with the differences localize lists; `t1.mjs` to `t9.mjs` become tests. It also fixes the place-with-span type that package 7 reads. | Medium | Mid-tier, with the prototype beside it |
+| 5 | HTTP | `src/core/http/client.ts`, `decode.ts`, `media.ts`, `auth.ts`, and `guard.ts` from package 0; `test/http/` | 4.1, 4.2 here, as the interfaces `HttpClient` and `Auth` of `http/api.ts`; urls 8 (redirect answers; it calls `readLocation`, which package 0 wrote), 11 (headers, logins, what counts as a page) | 0, `undici`, `tough-cookie` | The test website, with a small scenario of its own (`testsite/scenarios/http/`): each `Content-Encoding`, a body cut short, a slow body, each row of the failure table, the `Location` forms, the `Referer` table (`t-ref.mjs`), the login host rules, a `cookies.txt`, the offline guard. | Medium | Mid-tier, reviewed by the strongest: streams and aborts are easy to get subtly wrong |
+| 6 | Extractor | `src/core/extract/`, with `css-tree.d.ts` from package 0; `test/extract/` | localize 2 to 6 | 0, `parse5`, `css-tree` | Every row of the tables of localize 4 and 5; the `srcset` and refresh steps; the character-set table; masking; properties 7 to 10 of localize 13. `experiments/localize/proto.mjs` and `cssfind.mjs` are the reference, with the differences localize lists; `t1.mjs` to `t9.mjs` become tests. It also fixes the place-with-span type that package 7 reads. | Medium | Mid-tier, with the prototype beside it |
 | 7 | Localizer | `src/core/localize/`, `test/localize/` | localize 7 to 10 | 0, 6. The pass needs package 4 for its last tests. | The tables of localize 7 and 8; `relative` and its six rows; properties 1 to 6 and 11 of localize 13; the fallback; the pass against the store, run twice. It can start on `relative`, escaping, splicing and the check with package 6's type alone. | Large | The strongest |
-| 8 | Pacing, retries and frontier | `src/core/crawl/pacer.ts`, `retry.ts`, `frontier.ts`, `robots-gate.ts`; `test/crawl/` | urls 9 (fetching `robots.txt`), 11 (pacing, retries, closing a host); store 12 | 0. A fake of five store calls, then package 4. | With `fakeClock`: gaps never below the delay, jitter only adds, `Retry-After` holds the whole host, each closing rule, the 24-hour and 30-day use of `robots.txt`, more than 256 hosts, a closed origin on an anchor host and on another. | Medium | The strongest |
+| 8 | Pacing, retries and frontier | `src/core/crawl/pacer.ts`, `retry.ts`, `frontier.ts`, `robots-gate.ts`; `test/crawl/` | urls 9 (fetching `robots.txt`), 11 (pacing, retries, closing a host); store 12 | 0. A fake of five store calls, then package 4. `robots-gate.ts` is written against `HttpClient` and `Auth` of `http/api.ts` and the robots signatures of section 1, and its tests use a fake of each until packages 3 and 5 are merged. It is finished in the second half, with the code of 3, 4 and 5. | With `fakeClock`: gaps never below the delay, jitter only adds, `Retry-After` holds the whole host, each closing rule, the 24-hour and 30-day use of `robots.txt`, more than 256 hosts, a closed origin on an anchor host and on another. | Medium | The strongest |
 | 9 | Crawl run | `src/core/crawl/run.ts`, `job.ts`, `links.ts`, `seed.ts`, `summary.ts`; `test/crawl/run.test.ts` | Section 3 here | 1 to 6 and 8, as code | The `basic` scenario from end to end; a second run that asks for nothing; a changed rule that walks without a request; both schemes at once; a kill at each row of the journey. | Large | The strongest |
 | 10 | Commands | `src/core/ops/mirror.ts`, `get.ts`, `localize.ts`, `serve.ts`; `src/cli/main.ts`, `render.ts`; `src/core/config/not-available.ts`; `test/cli/` | 4.3 to 4.6 and 4.8 rule 1 here | 7, 9, 11 | Each row of the exit-code table; `--dry-run` against its layout; the summary text as a snapshot; `get` continuing an earlier `get`. | Medium | Mid-tier |
 | 11 | Serve | `src/core/serve/server.ts`, `test/serve/` | localize 12; 4.3 here | 0, and the media-type table of package 1 as data | Each row of the `serve` table, on a folder of fixture files. | Small | Small |
@@ -858,7 +904,7 @@ Task 6 of the plan, the manual run on sites B and E, is not a package. It contac
 ```
 0  ->  1  2  3  4  5  6  11  12  13      all at once; each needs only package 0
        6  ->  7                           7 starts on the interface, and needs 6 and 4 to finish
-       4  ->  8                           8 starts on a fake of the store, and needs 4 to finish
+       3 4 5  ->  8                       8 starts on fakes of the store, the client and robots, and needs 3, 4 and 5 to finish
        1 2 3 4 5 6 8  ->  9               first integration: a crawl of `basic`
        7 9 11  ->  10                     the commands
        10 12 13  ->  14                   second integration: every scenario, every acceptance check
@@ -867,13 +913,15 @@ Task 6 of the plan, the manual run on sites B and E, is not a package. It contac
 | Stage | Packages | What is needed from earlier packages |
 |---|---|---|
 | A | 0 | – |
-| B | 1, 2, 3, 4, 5, 6, 11, 12, 13, and the first halves of 7 and 8 | Interfaces only: `store/api.ts`, `types.ts`, the signatures of section 1. |
-| C | The second halves of 7 and 8 | The code of 4 and 6. |
+| B | 1, 2, 3, 4, 5, 6, 11, 12, 13, and the first halves of 7 and 8 | Interfaces only: `store/api.ts`, `http/api.ts`, `types.ts`, the signatures of section 1. |
+| C | The second halves of 7 and 8 | The code of 4 and 6 for package 7; of 3, 4 and 5 for package 8, whose `robots-gate.ts` is finished here. |
 | D | 9 | The code of 1 to 6 and 8. This is where the four specifications first run together, and where a gap in this document will show. |
 | E | 10 | The code of 7, 9 and 11. |
 | F | 14 | Everything. |
 
 Nine packages can run at once in stage B. Stages D and F are the two integration points and should be done by the agent that knows this document best.
+
+The worktree or branch of a package must be cut from `main` after package 0 is merged there, and for a later stage after the packages it needs are merged. One cut earlier has neither the specifications nor the foundation.
 
 ## 6. npm packages
 
@@ -889,7 +937,8 @@ Nine packages can run at once in stage B. Stages D and F are the two integration
 - No package is added that the plan does not name.
 - `parse5` and `css-tree` are pinned to one version, because results depend on their exact behaviour and a change of either raises `EXTRACTOR_VERSION` (localize 6).
 - They bring four packages with them: `entities` 9.0.0 (BSD-2-Clause, for parse5), `mdn-data` 2.27.1 (CC0-1.0) and `source-map-js` 1.3.0 (BSD-3-Clause) for css-tree, and `tldts-core` 7.6.10 (MIT) for tldts. `tough-cookie` uses the same `tldts`. All four are on the allowed list of `scripts/check-licences.ts`.
-- `css-tree` 3.2.1 ships no TypeScript declarations, and `@types/css-tree` is not a package the plan names. Package 6 declares the few functions of the tokeniser it uses in a `.d.ts` file of its own, or asks for that package. The other four packages bring their own declarations.
+- `css-tree` 3.2.1 ships no TypeScript declarations, and `@types/css-tree` is not a package the plan names, so none is added. `src/core/extract/css-tree.d.ts` declares by hand the part that localize 5 uses: `tokenize`, `tokenTypes`, `tokenNames`, and `decode` and `encode` of `ident`, `string` and `url`. It covers only what Slurpo calls, and is extended, not replaced, when a package needs more. `test/foundation/css-tree.test.ts` compares it with the running library.
+- `parse5` 8.1.1 ships its own declarations (`dist/index.d.ts`), with the source places of elements and attributes that localize 4 needs; the same test compiles against them. `undici`, `tldts` and `tough-cookie` bring their own too.
 - Nothing is needed for character sets (`TextDecoder`), gzip and Brotli (`node:zlib`), hashes (`node:crypto`), the database (`node:sqlite`), sitemap XML (Slurpo's own scanner) or the `cookies.txt` format (Slurpo's own reader).
 - `tldts` should be called as `getDomain(host, { allowPrivateDomains: true })`; package 2 confirms the option against rows 15 to 19 of the scope table (urls 6).
 

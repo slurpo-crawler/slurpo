@@ -768,6 +768,8 @@ What an observer at the server sees with the defaults: one connection at a time 
 | A `Content-Encoding` that Slurpo did not ask for | no | – |
 | 500, 202, any other 4xx or 5xx | no | – |
 
+For a failed request, the HTTP client says in `HttpError.retry` whether the table tries it again (`engine.md`, section 4.1): a certificate error and an unasked `Content-Encoding` are the two that are not.
+
 `Retry-After` is a number of seconds or an HTTP date. A date in the past counts as 0. The normal gap always applies on top. Phase 2 makes the host wait for `Retry-After` because three quick 429s in a row are what stopped the spike on site A (E1). The waiting times must be injectable, so tests need not wait.
 
 ### Closing a host
