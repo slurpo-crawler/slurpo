@@ -35,6 +35,18 @@ describe("fold", () => {
     assert.equal(fold("ı"), "i");
   });
 
+  test("knows one small sigma, so no letter depends on its neighbours", () => {
+    assert.equal(fold("ΟΔΟΣ"), "οδοσ");
+    assert.equal(fold("ΟΔΟΣ.HTML"), "οδοσ.html");
+    assert.equal(fold("οδός"), "οδόσ");
+    // In Unicode 15.0 U+0295 is a letter with a case, in later versions it is not. `toLowerCase` picks the sigma by that.
+    assert.equal(fold("ΑΣ\u0295"), "ασ\u0295");
+    assert.equal(fold("\u0295Σ"), "\u0295σ");
+    // A folder name that is cut stays folded.
+    const folded = fold("ΟΔΟΣ ΣΟΛΩΝΟΣ");
+    for (let end = 0; end <= folded.length; end++) assert.equal(fold(folded.slice(0, end)), folded.slice(0, end));
+  });
+
   test("applied twice it gives what it gives once", () => {
     for (const name of ["Straße", "ẞ", "İstanbul", "ǅ", "ΣΑΣ", "ﬁle", "Å", "A\u030A", "\u0390", "ŉ", "ǰ", "\u1E9E\u0307"]) {
       assert.equal(fold(fold(name)), fold(name), name);
