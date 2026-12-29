@@ -511,10 +511,11 @@ describe("the scripts and settings that go with the helpers", () => {
       "test/golden/scope/scope.slurpo.test/derived/a.txt",
       "test/golden/names/names.slurpo.test/.slurpo/a.html",
       "test/golden/names/names.slurpo.test/site.local.yaml",
+      "test/golden/names/names.slurpo.test/.claude/a.html",
       "testsite/scenarios/assets/files/dist/app.js",
       "testsite/scenarios/names/files/node_modules/x.js",
     ];
-    const ignored = ["dist/cli/main.js", "node_modules/yaml/package.json", "mirrors/docs/index.html", ".slurpo/sites/docs/crawl.db"];
+    const ignored = ["dist/cli/main.js", "node_modules/yaml/package.json", "mirrors/docs/index.html", ".slurpo/sites/docs/crawl.db", ".claude/worktrees/x/package.json"];
     const git = spawnSync("git", ["check-ignore", "--no-index", "--", ...kept, ...ignored], { cwd: repoRoot, encoding: "utf8" });
     if (git.error !== undefined || (git.status !== 0 && git.status !== 1)) {
       t.skip("git is not here, or this is not a checkout");

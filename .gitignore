@@ -8,6 +8,9 @@ derived/
 experiments/*/node_modules/
 experiments/*/out/
 
+# Worktrees and settings of coding agents
+.claude/
+
 # Development
 node_modules/
 dist/
