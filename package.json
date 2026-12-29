@@ -21,7 +21,9 @@
   "scripts": {
     "check": "tsc --noEmit && biome lint --error-on-warnings .",
     "test": "node --import ./test/setup.ts --test \"test/**/*.test.ts\"",
+    "test:nightly": "node --import ./test/setup.ts --import ./test/helpers/set-nightly.ts --test \"test/**/*.nightly.ts\"",
     "snapshots:update": "node --import ./test/setup.ts --test --test-update-snapshots \"test/**/*.test.ts\"",
+    "golden:update": "node --import ./test/setup.ts --import ./test/helpers/set-golden-update.ts --test \"test/**/*.test.ts\"",
     "testsite": "node testsite/main.ts",
     "build": "tsc -p tsconfig.build.json",
     "schema": "node scripts/generate-schema.ts",

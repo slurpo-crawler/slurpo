@@ -11,3 +11,9 @@ experiments/*/out/
 # Development
 node_modules/
 dist/
+
+# Nothing is ignored inside a golden mirror or among the files of a test
+# scenario. A site may well have a folder named dist or node_modules, and a
+# file that git left out would be missing on every other machine.
+!test/golden/**
+!testsite/scenarios/*/files/**

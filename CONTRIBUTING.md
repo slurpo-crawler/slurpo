@@ -22,9 +22,11 @@ npm test
 |---|---|
 | `npm run check` | Type check (`tsc --noEmit`) and lint (Biome). |
 | `npm test` | Unit and integration tests against the local test website. |
-| `npm run testsite` | Serves the test website on `127.0.0.1:4700` for looking at by hand. |
+| `npm run test:nightly` | The tests that are too slow for every push: the files named `*.nightly.ts` under `test/`. |
+| `npm run testsite` | Serves the test website on `127.0.0.1:4700` for looking at by hand, and with TLS on port 4701. |
 | `npm run schema` | Regenerates `schema/project-v1.json` after a change to the project-file schema. |
 | `npm run snapshots:update` | Rewrites the expected outputs in `test/snapshots/`. Review the diff like code. |
+| `npm run golden:update` | Rewrites the expected mirrors in `test/golden/`. Review the diff like code. |
 | `npm run licences` | Fails if a dependency is not permissively licensed. |
 | `npm run build` | Compiles to `dist/`, as the published package and the Docker image use it. |
 

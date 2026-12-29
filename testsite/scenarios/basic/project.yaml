@@ -1,0 +1,9 @@
+# The project a test mirrors this scenario with: test/helpers/scenario.ts
+# writes it into a temporary folder as slurpo.yaml. Everything not written
+# here has its default, so this is also the crawl that shows the default pace.
+version: 1
+
+sites:
+  basic:
+    start_urls:
+      - http://basic.slurpo.test/

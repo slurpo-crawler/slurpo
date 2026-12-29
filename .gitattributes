@@ -5,3 +5,9 @@
 *.jpg binary
 *.ico binary
 *.woff2 binary
+
+# Golden mirrors and the files a test scenario serves are compared and sent
+# byte for byte, so git converts nothing in them, on any system. A page with
+# CRLF line endings or in an old character set stays exactly as it was made.
+test/golden/** -text
+testsite/scenarios/*/files/** -text

@@ -1,4 +1,13 @@
 // Shared test helpers. Nothing here contacts the network.
+//
+// The helpers of a crawl test live in test/helpers/ and are handed on from
+// here, so a test imports everything from this one file:
+//   mirrorScenario, eventsOfType   a crawl of a scenario inside the test process
+//   spawnCli                       the command line as a child process, to kill it
+//   listTree, matchGolden          folder trees, and the golden trees of test/golden/
+//   fakeClock                      a clock the test owns
+//   testGet                        one GET through the offline guard's test maps
+// See docs/spec/engine.md, section 4.7.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,7 +17,18 @@ import { fileURLToPath } from "node:url";
 import { main } from "../src/cli/main.ts";
 import { loadProject, type LoadOutcome } from "../src/core/config/project.ts";
 
+export * from "./helpers/cli.ts";
+export * from "./helpers/clock.ts";
+export * from "./helpers/http.ts";
+export * from "./helpers/scenario.ts";
+export * from "./helpers/tree.ts";
+
 export const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+/** True while `npm run test:nightly` runs the tests: the slow ones, in files named `*.nightly.ts`. */
+export function isNightly(): boolean {
+  return process.env.SLURPO_TEST_NIGHTLY === "1";
+}
 
 export interface CliResult {
   code: number;
