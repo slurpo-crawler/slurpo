@@ -396,11 +396,16 @@ describe("mirrorScenario", () => {
     assert.deepEqual(eventsOfType(second.events, "crawl")[0]?.resumed, true);
     assert.equal((parse(readFileSync(path.join(second.projectDir, "slurpo.yaml"), "utf8")) as { sites: { basic: { max_depth?: number } } }).sites.basic.max_depth, 2);
 
-    // A changed setting is written into the same project.
-    const third = await second.again({ site: { max_depth: 0 }, maxFiles: 7 });
+    // A changed setting is written into the same project, over the settings of the runs before.
+    const third = await second.again({ site: { per_host: { delay: "0ms" } }, maxFiles: 7 });
     assert.equal(third.code, 7);
-    assert.equal((parse(readFileSync(path.join(third.projectDir, "slurpo.yaml"), "utf8")) as { sites: { basic: { max_depth?: number } } }).sites.basic.max_depth, 0);
-    assert.equal(calls.length, 3);
+    const fourth = await third.again({ site: { max_depth: 0 } });
+    assert.deepEqual((parse(readFileSync(path.join(fourth.projectDir, "slurpo.yaml"), "utf8")) as { sites: { basic: unknown } }).sites.basic, {
+      start_urls: ["http://basic.slurpo.test/"],
+      max_depth: 0,
+      per_host: { delay: "0ms" },
+    });
+    assert.equal(calls.length, 4);
   });
 
   test("a scenario's own code gets the settings of the test", async (t) => {

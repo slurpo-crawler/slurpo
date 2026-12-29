@@ -40,7 +40,8 @@ export interface ScenarioOverrides {
   /**
    * Settings laid over the site's entry in the scenario's `project.yaml`:
    * `{ max_depth: 1, per_host: { delay: "0ms" } }`. Maps are merged key by key;
-   * a list or a single value replaces what the file has.
+   * a list or a single value replaces what the file has. A run that continues
+   * another (`again`) keeps that run's settings and lays these over them.
    */
   site?: Record<string, unknown>;
   /** The name under `sites:` to mirror. Default: the scenario's name. */
@@ -122,6 +123,9 @@ async function loadMirror(): Promise<MirrorOp> {
 /** The operation each run used, so that `again` uses it too. */
 const mirrorOps = new WeakMap<ScenarioRun, MirrorOp>();
 
+/** The settings each run laid over the site, so that `again` adds to them. */
+const siteOverrides = new WeakMap<ScenarioRun, Record<string, unknown>>();
+
 /** A temporary folder that is removed when the test ends. */
 function tempDir(t: TestContext): string {
   const folder = mkdtempSync(path.join(tmpdir(), "slurpo-test-"));
@@ -181,7 +185,9 @@ export async function mirrorScenario(t: TestContext, name: string, overrides: Sc
   const testsite = earlier?.testsite ?? (await startFor(t, name, overrides));
   const projectDir = earlier?.projectDir ?? tempDir(t);
 
-  // The project file: the scenario's own, with the overrides on the site.
+  // The project file: the scenario's own, with the overrides on the site. A
+  // run that continues another keeps that run's overrides and adds its own.
+  const laidOver = overlay((earlier ? siteOverrides.get(earlier) : undefined) ?? {}, overrides.site ?? {});
   const mainFile = path.join(projectDir, "slurpo.yaml");
   if (earlier === undefined || overrides.site !== undefined) {
     const data: unknown = parse(readFileSync(projectFile, "utf8"));
@@ -190,7 +196,7 @@ export async function mirrorScenario(t: TestContext, name: string, overrides: Sc
     if (!isPlainObject(data) || sites === undefined || !isPlainObject(entry)) {
       throw new Error(`testsite/scenarios/${name}/project.yaml has no site named "${siteName}".`);
     }
-    sites[siteName] = overlay(entry, overrides.site ?? {});
+    sites[siteName] = overlay(entry, laidOver);
     writeFileSync(mainFile, stringify(data, { lineWidth: 0 }));
   }
   for (const [file, content] of Object.entries(overrides.files ?? {})) {
@@ -239,5 +245,6 @@ export async function mirrorScenario(t: TestContext, name: string, overrides: Sc
     again: (more = {}) => mirrorScenario(t, name, { ...more, from: run }),
   };
   mirrorOps.set(run, mirror);
+  siteOverrides.set(run, laidOver);
   return run;
 }
