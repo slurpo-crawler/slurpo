@@ -1,0 +1,12 @@
+{
+  "name": "slurpo-e1-spike",
+  "private": true,
+  "type": "module",
+  "description": "Throwaway spike for experiment E1 (docs/plan.md section 7). Never imported by src/.",
+  "dependencies": {
+    "css-tree": "^3.2.1",
+    "parse5": "^8.1.1",
+    "playwright-core": "^1.66.1",
+    "undici": "^8.14.1"
+  }
+}
