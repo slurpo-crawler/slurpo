@@ -1,0 +1,4 @@
+@charset "windows-1252";
+@import 'caf€.css';
+p{font-family:"caf€";background:url("caf€.png")}
+q{background:url(b.png)}

@@ -1,0 +1,4 @@
+@charset "shift_jis";
+@import 'ソマ表.css';
+p{font-family:"ソマ表";background:url("ソマ表.png")}
+q{background:url(b.png)}

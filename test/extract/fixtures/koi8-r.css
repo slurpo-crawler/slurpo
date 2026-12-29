@@ -1,0 +1,4 @@
+@charset "koi8-r";
+@import 'Привет.css';
+p{font-family:"Привет";background:url("Привет.png")}
+q{background:url(b.png)}

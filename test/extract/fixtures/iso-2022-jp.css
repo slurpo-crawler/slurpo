@@ -1,0 +1,4 @@
+@charset "iso-2022-jp";
+@import '日本語.css';
+p{font-family:"日本語";background:url("日本語.png")}
+q{background:url(b.png)}

@@ -1,0 +1,21 @@
+@import "a.css";
+@import/* c */url(b.css) screen;
+@import url( "c.css" );
+@\69mport 'd.css';
+@namespace url(http://www.w3.org/1999/xhtml);
+@namespace svg "http://www.w3.org/2000/svg";
+@-moz-document url(http://example.com/), url-prefix("http://example.net/") { a{background:url(in-document.png)} }
+@font-face{src:url(font.woff2) format("woff2"),url('font.woff')}
+p{background:url( spaced.png )}
+q{*background:url(hack.png);filter:progid:DXImageTransform.Microsoft.AlphaImageLoader(src='filter.png')}
+:root{--x:url(custom.png)}
+r{content:"url(string.png)";background:URL(\61 bc.png);b:url(#f);c:url(data:,x)}
+/* url(comment.png) */
+s{background:image-set("one.png" 1x, "two.png" type("image/png") 2x, url(three.png) 3x, url("four.png") 4x)}
+t{background:-webkit-image-set('five.png' 1x);cursor:src("src.png"),attr("x")}
+u{background:url(bad url.png)}
+v{background:url("bad
+string.png")}
+w{background:url(a\)b.png)}
+/*# sourceMappingURL=styles.css.map */
+x{background:url(unclosed.png

@@ -1,0 +1,4 @@
+@charset "euc-kr";
+@import '한글.css';
+p{font-family:"한글";background:url("한글.png")}
+q{background:url(b.png)}

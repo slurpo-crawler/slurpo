@@ -1,0 +1,2 @@
+# Fixtures are read byte for byte. Git converts nothing in them, on any system.
+* -text
