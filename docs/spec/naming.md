@@ -75,6 +75,7 @@ const fold = (s: string) =>
 const EXTENSION = /^(.+)\.(?=[A-Za-z0-9]*[A-Za-z])([A-Za-z0-9]{1,12})$/s;
 ```
 
+- Both are in `src/core/naming/fold.ts`, which imports nothing, because the state store uses `fold` too. The same file holds `isWellFormedPath`, the store's check of a path (`state-store.md`, section 6).
 - `fold` removes differences of letter case and Unicode form. Use the locale-independent functions shown, never `toLocaleLowerCase`. It goes down, up and down again because one pass misses pairs: `ẞ` becomes `ß` first and `ss` only after that.
 - An **extension** is 1 to 12 ASCII letters and digits with at least one letter, after a dot that is not the first character. So `v1.2`, `.htaccess` and `end.` have none.
 

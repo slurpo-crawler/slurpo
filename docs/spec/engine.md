@@ -31,9 +31,11 @@ Then: decisions made in the review, and open questions.
 
 All paths are under `src/core/`. "May call" lists the modules a module may import. Nothing imports upwards, and only `store/` touches the database or the files of a site (store 3).
 
+Every module may also import `types.ts`, `clock.ts` and `events.ts`, and the types of `store/api.ts`. The lists do not repeat that. So `urls/normalise.ts` takes the type `Rejection` from `types.ts`, `urls/sitemap.ts` takes `Sha256` and `Millis` from `store/api.ts`, and both still call no other module.
+
 | Module | Its job, in one sentence | Defined in | May call |
 |---|---|---|---|
-| `types.ts`, `clock.ts`, `events.ts`, `site.ts` | Shared types, the kind and code tables, the clock, the events, and a site's settings in engine units. | This document, sections 1 and 4 | `config/` |
+| `types.ts`, `clock.ts`, `events.ts`, `site.ts` | Shared types, the kind and code tables, the clock, the events, and a site's settings in engine units. | This document, sections 1 and 4 | `site.ts`: `config/` (the resolved site and its value parsers). The other three: nothing but `types.ts`. |
 | `urls/normalise.ts` | Turns a text into the one string that identifies a URL, and gives its bare host, origin and readable form. | urls 1, 2, 5 | – |
 | `urls/rules.ts` | Finds the first matching rule for a batch of URLs, inside a time budget. | urls 5, 12 | `urls/normalise` |
 | `urls/scope.ts` | Says whether a URL is in scope of the anchors. | urls 6 | `urls/normalise`, `tldts` |
@@ -62,9 +64,10 @@ All paths are under `src/core/`. "May call" lists the modules a module may impor
 ### Shared types
 
 ```ts
-// types.ts
+// types.ts. It imports nothing.
 type Kind = "page" | "needed";                       // urls 1
-const KIND_PAGE = 1, KIND_NEEDED = 2, KIND_SITEMAP = 4;   // bits, store 3
+type PlaceKind = Kind | "reference";                 // the kind of a place, localize 6
+const KIND_PAGE = 1, KIND_NEEDED = 2, KIND_SITEMAP = 4;   // bits of urls.kinds, store 3
 type Source = "start" | "link" | "redirect" | "refresh" | "sitemap";
 type Rejection = "bad-url" | "bad-scheme" | "credentials" | "too-long";    // urls 2
 
@@ -72,6 +75,13 @@ type Rejection = "bad-url" | "bad-scheme" | "credentials" | "too-long";    // ur
 const CODE = { anchor: 1, frame: 2, form: 3, refresh: 4, relPage: 5, dataPage: 6,
   image: 20, imageCandidate: 21, media: 22, script: 23, stylesheet: 24, icon: 25, manifest: 26,
   preload: 27, embed: 28, svgRef: 29, cssUrl: 30, cssImport: 31, dataNeeded: 32 } as const;
+type KindCode = (typeof CODE)[keyof typeof CODE];
+function kindOfCode(code: number): Kind;             // below 20 page, from 20 needed
+
+/** Bits of links.flags, store 4 and localize 6. */
+const FLAG_NEEDED = 1, FLAG_NOFOLLOW = 2, FLAG_REFRESH = 4, FLAG_SITEMAP = 8;
+/** Bits of urls.marks, store 4 and urls 9. The last is `nofollow` addressed to Slurpo by name. */
+const MARK_NOINDEX = 1, MARK_NOARCHIVE = 2, MARK_NOFOLLOW = 4, MARK_NOFOLLOW_SLURPO = 8;
 
 /** Decision codes, urls 7. `gotFurther` in urls/decide.ts orders the blocked ones by their step in urls 4. */
 type DecisionCode =
@@ -84,47 +94,61 @@ type RequestCode =
   | "saved" | "redirect" | "empty" | "sitemap-read" | "robots-tag" | "too-large" | "auth-required"
   | "http-error" | "bad-redirect" | "timeout" | "network-error" | "tls-error" | "host-closed";
 
+/** Any value that survives JSON.stringify and JSON.parse: the `detail` of a decision event. */
+type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+
 // clock.ts. Every wait and every random number goes through it, so tests need not wait (urls 11).
 interface Clock {
   now(): number;                                     // milliseconds since 1970, for stored times
   mono(): number;                                    // a clock that never jumps, for pacing
-  sleep(ms: number, signal?: AbortSignal): Promise<void>;
+  sleep(ms: number, signal?: AbortSignal): Promise<void>;   // rejects with the signal's reason when it fires
   random(): number;                                  // 0 to 1, for jitter
 }
+const systemClock: Clock;                            // the clock of the machine; tests use fakeClock() (4.7)
 
 // site.ts. A resolved site in the units the engine works in.
+interface SiteRule { action: "include" | "exclude"; prefix?: string; regex?: string }
+interface SiteAuth { basic?: { username: string; password: string }; headers?: Record<string, string>; cookiesFile?: string }
 interface SiteSettings {
   name: string; startUrls: string[];                 // normalised
   outputDir: string; stateDir: string;               // absolute
   scope: "host" | "subdomains" | "directory" | "any" | "rules-only";
   assets: "in-scope" | "anywhere";
-  rules: { action: "include" | "exclude"; prefix?: string; regex?: string }[];
+  rules: SiteRule[];
   maxDepth: number | null; maxFiles: number | null; maxFileSize: number | null;
   userAgent: string; connections: number;
   perHost: { connections: number; delayMs: number; jitter: number };   // jitter as 0 to 1
   timeoutMs: number; attempts: number;
   robots: "obey" | "pages-only" | "ignore"; nofollow: "obey" | "ignore";
   sitemaps: boolean; ambiguousAsFolder: boolean;
-  auth: { basic?: { username: string; password: string }; headers?: Record<string, string>; cookiesFile?: string } | null;   // secret strings, unresolved
+  auth: SiteAuth | null;                             // secret strings, unresolved; cookiesFile absolute
 }
+/** Converts the units and nothing else. The caller has normalised the start URLs (3.1, step 2). */
+function siteSettings(site: ResolvedSite, from: { name: string; projectDir: string; stateDir: string; startUrls: string[] }): SiteSettings;
 ```
 
-The store's types (`UrlRow`, `Discovery`, `Decision`, `Basis`, `DocLinks`, `LinkInput`, `Answer`, `Body`, `BodyWriter`, `PathClaims`, `PathHolder`, `Target`, `Rival`, `Doc`, `ResolvedLink`, `StoredLink`, `HostRow`, `RobotsRow`, `RunStart`, `Ended`, `Late`, `FileRow`) and the interfaces `SiteStore` and `SiteReader` are in store 3 and store 6. They are copied into `store/api.ts` as written there, and every other module imports them from that file.
+The store's types (`UrlId`, `HostId`, `RunNo`, `Millis`, `Sha256`, `Json`, `UrlState`, `Due`, `UrlRow`, `Discovery`, `Discovered`, `Decision`, `Basis`, `DocLinks`, `LinkInput`, `Answer`, `Body`, `BodyWriter`, `PathClaims`, `PathHolder`, `Target`, `Rival`, `Doc`, `ResolvedLink`, `StoredLink`, `HostRow`, `RobotsRow`, `RunStart`, `RunRow`, `Ended`, `Late`, `FileRow`) and the interfaces `SiteStore` and `SiteReader` are in store 3, 6 and 13. They are copied into `store/api.ts` as written there, and every other module imports them from that file. Three more things are in that file, because more than one package needs them before the store is built:
+
+- The store's errors as classes: `StoreBusyError`, `StoreVersionError`, `StoreCorruptError`, `StoreStateError`, `StoreWalError` and `StoreFileError`, each a `StoreError` with a `code`. The crawl loop throws `StoreWalError` itself (3.3), and the commands tell the six apart with `instanceof` (4.6).
+- The options and the signatures of `openSiteStore` and `openSiteReader`, as the types `OpenSiteStoreOptions`, `OpenSiteReaderOptions`, `OpenSiteStore` and `OpenSiteReader`. The functions themselves are in `store/site-store.ts`.
+- `Source` and the three `KIND_` constants, handed on from `types.ts`, where they are defined once.
 
 ### Public interfaces
 
 Each block gathers what the owning specification asks for. The rules behind a function are in the section named beside it.
 
 ```ts
-// urls/normalise.ts
+// urls/normalise.ts. Built by package 0, except `readable`, which package 2 adds.
 const NORMALISE_VERSION = 1, URLS_VERSION = 1;                                       // urls 2
+const MAX_URL_LENGTH = 2000;                                                         // urls 2
 function normalise(text: string, base?: string): { url: string } | { error: Rejection };   // urls 2
 function tidy(part: string): string;                                                 // urls 2
 function readable(url: string): string;                                              // urls 5
-function bareHost(host: string): string;                                             // urls 1
+function bareHost(host: string): string;         // of a host name without a port, in lower case; urls 1
 function bareHostOf(url: string): string;        // bare host of a normalised URL, without the port
 function originOf(url: string): string;          // "https://www.example.com", urls 1
-function readLocation(header: string, requestUrl: string): { url: string } | { error: Rejection };   // urls 8
+/** `header` as the HTTP client gives it, each byte one character. urls 8. */
+function readLocation(header: string, requestUrl: string): { url: string } | { error: Rejection };
 
 // urls/rules.ts
 interface RuleRunner {
@@ -180,7 +204,8 @@ function lastmodTime(text: string): Millis | null;                              
 
 // naming/
 const NAMING_VERSION = 1;
-function fold(s: string): string;                                                    // naming 2
+function fold(s: string): string;                                                    // naming 2; in fold.ts
+const EXTENSION: RegExp;                                                             // naming 2; in fold.ts
 function usualMediaType(type: string | null): string | null;                         // naming 4, other spellings
 function isPage(mediaType: string | null): boolean;                                  // text/html, application/xhtml+xml
 function mediaTypeOfExtension(name: string): string;                                 // naming 4 read backwards, for serve
@@ -559,13 +584,17 @@ The bytes handed on are what store 8 hashes and keeps. Nothing else is done to t
 | The offline guard refused the address (`OfflineGuardError`) | Not a request code. It is thrown through, and the run ends with exit code 1 and the problem `offline-guard`. A test that reaches for a real site must fail loudly. |
 | Anything else | `network-error`, with the error's code and message as `detail`. |
 
-**The offline guard** is phase 1's `http/guard.ts`, kept as it is: `assertUrlAllowed(url)` before every request, and `guardedLookup` as the DNS lookup of every connection. Both are called inside the client, so no caller can leave them out. The flag is read from the process environment and cannot be passed in. Package 0 adds three things for tests, all of them ignored unless `SLURPO_TEST_OFFLINE=1`:
+**The offline guard** is phase 1's `http/guard.ts`, kept as it is: `assertUrlAllowed(url)` before every request, `assertHostAllowed(hostname)` before every connection, and `guardedLookup` as the DNS lookup of every connection. All three are called inside the client, so no caller can leave them out. The flag is read from the process environment and cannot be passed in. Package 0 adds `assertHostAllowed`, and three things for tests, all of them ignored unless `SLURPO_TEST_OFFLINE=1`:
 
-| Addition | What it does | Why |
-|---|---|---|
-| `SLURPO_TEST_HTTP_PORT`, `SLURPO_TEST_HTTPS_PORT` | A connection to a test host on port 80 or 443 goes to this port on `127.0.0.1`. The URL, the `Host` header and the name in the certificate are unchanged. | The test website listens on a free port. With the port in the URL, the host folder and every hash in a marked path would differ from run to run, and no golden tree could be committed. |
-| `SLURPO_TEST_CA` | The path of a PEM file whose certificate authority is trusted as well. | The `redirects` scenario and the two-scheme rules need `https`. |
-| A second test domain, `slurpo-other.test` | Counts as a test host like `slurpo.test`. | `scope: subdomains` needs a host outside the registrable domain `slurpo.test`. |
+| Addition | In `guard.ts` | What it does | Why |
+|---|---|---|---|
+| `SLURPO_TEST_HTTP_PORT`, `SLURPO_TEST_HTTPS_PORT` | `testPort(hostname, port)` | A connection to a test host on port 80 or 443 goes to this port on `127.0.0.1`. The URL, the `Host` header and the name in the certificate are unchanged. Any other port, and any host that is not a test host, keeps its port. A value that is not a port number is ignored. | The test website listens on a free port. With the port in the URL, the host folder and every hash in a marked path would differ from run to run, and no golden tree could be committed. |
+| `SLURPO_TEST_CA` | `testCertificateAuthorities()` | The path of a PEM file whose certificate authority is trusted as well. The function returns Node's default authorities (`tls.getCACertificates("default")`) with the file's added, or `undefined` for "Node's defaults" when the variable is not set. A file that cannot be read is an error. | The `redirects` scenario and the two-scheme rules need `https`. |
+| A second test domain, `slurpo-other.test` | `TEST_DOMAINS`, `isTestHost` | Counts as a test host like `slurpo.test`. | `scope: subdomains` needs a host outside the registrable domain `slurpo.test`. |
+
+None of the three can send a request off the machine: the port map only chooses a port, and only for a name that `guardedLookup` resolves to `127.0.0.1`. The client's connector is therefore `buildConnector({ lookup: guardedLookup, ca: testCertificateAuthorities() })`, called with the port replaced by `testPort(hostname, port)` and everything else as undici gave it.
+
+The connector must itself call `assertHostAllowed(hostname)`, the same check as `assertUrlAllowed` for a place that has a host and no URL, before anything else. `guardedLookup` is only asked about names: a host that is written as an address, such as `http://192.0.2.1/`, is never looked up, so the lookup alone would let it through. `test/http/guard.test.ts` builds an agent this way and shows that it reaches the test website over both schemes and is refused for every other host, names and addresses alike.
 
 ### 4.2 Logins
 
@@ -675,12 +704,12 @@ The core never prints (plan, section 3). Phase 1 defined `project`, `problem`, `
 
 | Type | Sent | Fields |
 |---|---|---|
-| `crawl` | Once, when a run starts. | `site`, `command`, `run`, `start_urls`, `mirror_dir`, `resumed` (true when the database had rows) |
-| `decision` | When a URL's row is created, and when its result changes (blocked to allowed, or one code to another). Not for a repeat of the same result. In `--dry-run`, once per distinct discovery. | As urls 7: `url`, `kind`, `allowed`, `code`, `detail`, `depth`, `source`, `found_on` |
-| `fetch` | When a fetch job ends. | `url`, `code` (the request code), `status`, `media_type`, `bytes`, `path` (when saved), `attempts`, `ms` |
+| `crawl` | Once, when a run starts. | `site`, `command`, `run`, `start_urls`, `mirror_dir` (absolute, with `/`), `resumed` (true when the database had rows) |
+| `decision` | When a URL's row is created, and when its result changes (blocked to allowed, or one code to another). Not for a repeat of the same result. In `--dry-run`, once per distinct discovery. | As urls 7: `url`, `kind` (`page`, `needed`, or `sitemap` for a sitemap file), `allowed`, `code`, `detail` (the JSON value itself, not its text; null when the code has none), `depth`, `source`, `found_on` |
+| `fetch` | When a fetch job ends. | `url`, `code` (the request code), `status`, `media_type`, `bytes`, `path` (when saved; relative to the mirror folder), `attempts`, `ms` |
 | `wait` | When a host is made to wait longer than its gap. | `host`, `ms`, `cause`: `retry-after`, `retry` or `crawl-delay` |
 | `host` | When a host or origin is closed. | `host`, `origin` (when only one origin), `reason`, `anchor` |
-| `note` | For every warning and notice the four specifications name. | `severity` (`warning` or `notice`), `code`, `message`, and where they apply `url`, `host`, `rule` |
+| `note` | For every warning and notice the four specifications name. | `severity` (`warning` or `notice`), `code`, `message`, and where they apply `url`, `host`, `rule`, and `count` for a note that counts something (files missing, links rejected, URLs fetched again) |
 | `progress` | At most once a second, and only when a number changed. | `site`, `stage` (`crawl` or `localize`), `saved`, `waiting`, `in_flight`, `failed`, `bytes`; in the pass also `done` and `total` |
 | `store` | When the engine stops taking URLs because the WAL file is over its hard limit, when it goes on, and when it gives up (3.3, store 14). | `site`, `action` (`waiting`, `resumed` or `gave-up`), `cause` (`wal-over-limit`), `wal_bytes`, `limit_bytes`, `waited_ms` |
 | `summary` | Section 4.4. | |
@@ -688,6 +717,8 @@ The core never prints (plan, section 3). Phase 1 defined `project`, `problem`, `
 A wrong project file or a wrong option is still a `problem` event, as in phase 1.
 
 In text mode the CLI prints `note`, `host`, `store`, `summary`, `problem` and `result`, a status line from `progress` on a terminal, and `fetch`, `wait` and `decision` only with `--verbose`. In `--json` mode it prints every event. In `--dry-run`, `decision` events are printed in both modes, in the layout of urls 7.
+
+The types are in `src/core/events.ts`: one interface for each row (`CrawlEvent`, `DecisionEvent`, `FetchEvent`, `WaitEvent`, `HostEvent`, `NoteEvent`, `ProgressEvent`, `StoreEvent`, `SummaryEvent`), all in the union `SlurpoEvent`. The table below is the constant `NOTE_SEVERITY` there, and `NoteCode` is the type of its keys, so a note cannot be sent with a code that is not listed or with the wrong severity by mistake.
 
 The codes of `note`:
 
@@ -734,14 +765,20 @@ The scenarios of the plan, section 9, need more than phase 1's test website give
 
 | Need | Rule |
 |---|---|
-| Stable host names | A scenario is crawled as `http://<scenario>.slurpo.test/` and `https://<scenario>.slurpo.test/`, without a port, through the port map of 4.1. More hosts of one scenario are labels before it: `www.scope.slurpo.test`, `cdn.assets.slurpo.test`. A host of another site is `<scenario>.slurpo-other.test`. |
-| `https` | The test website also listens with TLS, with a certificate for `*.slurpo.test`, `*.*.slurpo.test` and the same under `slurpo-other.test`. The certificate, its key and its authority are committed under `testsite/tls/` and marked as test material. |
-| What a scenario sees | `ScenarioContext` gains `host` and `scheme`, so one scenario can answer differently per host. |
-| The request log | Each entry gains `scheme`, `connection` (a number per socket), and the times its request started and its response ended. That is what "one connection per host at a time" and "gaps of at least 900 ms" are asserted from. |
-| A crawl in a test | `mirrorScenario(t, name, overrides?)` starts the test website, sets the three environment variables, writes the scenario's `project.yaml` into a temporary project, runs `mirror` in the process and returns the exit code, the events, the log and the folders. |
-| A crawl that is killed | `spawnCli(args, env)` runs the command line as a child process, for `kill -9`. |
-| Trees | `listTree(dir)` gives every file with its SHA-256, paths with `/` and in NFC. `matchGolden(t, name, dir)` compares it with `test/golden/<name>/` file by file, and `npm run golden:update` rewrites that folder. |
-| The clock | `fakeClock()` is a `Clock` whose `sleep` returns at once and adds to its time, for the pacing and retry tests. |
+| Stable host names | A scenario is crawled as `http://<scenario>.slurpo.test/` and `https://<scenario>.slurpo.test/`, without a port, through the port map of 4.1. More hosts of one scenario are labels before it: `www.scope.slurpo.test`, `cdn.assets.slurpo.test`. A host of another site is `<scenario>.slurpo-other.test`, and it may have labels before it too. The scenario is always the label just before the test domain. |
+| `https` | The test website also listens with TLS, on a second port. A wildcard in a certificate covers exactly one label, so the certificate names `slurpo.test`, `*.slurpo.test` and `*.<scenario>.slurpo.test` for each scenario listed in `testsite/tls/names.ts`, and the same under `slurpo-other.test`. That list holds every scenario of the plan and `http`; a test fails when a scenario folder is not in it. The certificate, its key, its authority and the authority's key are committed under `testsite/tls/` and marked as test material. `node scripts/make-test-certificate.ts` makes the certificate again with the `openssl` command; tests never need that command. The keys are ECDSA on P-256, the certificates are valid from 2025 to 2125, and the authority carries a name constraint for the two test domains. |
+| What a scenario sees | `ScenarioContext` gains `host` (lower case, without a port) and `scheme`, so one scenario can answer differently per host. It also gains `state`, a map that each test website keeps for each scenario, so that "the second request for this URL" starts from nothing in every test, and `settings`, the values a test passed for the scenario (`startTestsite({ settings })`), which is how `big` learns its number of pages. |
+| A scenario for one test | `startTestsite({ scenarios })` takes scenarios that are not folders, for a test that needs behaviour no committed scenario has. |
+| The request log | Each entry gains `scheme`, `connection` (a number per socket, from 1), `started` and `ended`: the times its request arrived and its response was complete, in milliseconds since the test website started, on a clock that never jumps. `ended` is also set when the connection closes first. `status` is 0 until the scenario has ended its response, and stays 0 when the connection closed before that. That is what "one connection per host at a time" and "gaps of at least 900 ms" are asserted from. |
+| A scenario's project | Each scenario folder holds a `project.yaml` with a site named like the scenario. Package 0 writes the one of `basic`. |
+| A crawl in a test | `mirrorScenario(t, name, overrides?)` starts the test website, sets the three environment variables for as long as the test runs, writes the scenario's `project.yaml` into a temporary project as `slurpo.yaml`, runs `mirror` in the process and returns the exit code, the events, the log of this run and the folders (`ScenarioRun`). `overrides` holds settings to lay over the site (`site`), the options of the command (`maxFiles`, `fresh`, `dryRun`, `stop`), the environment for secret references (`env`), extra project files (`files`) and the scenario's `settings`. `run.again(overrides?)` runs once more in the same folders against the same test website, for "a second run asks for nothing". Only one scenario runs at a time in a process, because the port map is read from the process environment; a second call while one is running is an error. Until `ops/mirror.ts` exists the helper loads it by name when called, and a test can pass its own `mirror`. |
+| A crawl that is killed | `spawnCli(args, env)` runs the command line as a child process, for `kill -9`. The child always has `SLURPO_TEST_OFFLINE=1`; pass `testsite.env` to let it reach a test website that the test process runs. The handle gives the output so far, `waitForOutput(pattern)`, `kill()` and `ended`. `spawnNode(args, env)` does the same for a script of the test's own, such as a writer of the store. |
+| Trees | `listTree(dir)` gives every file with its SHA-256 and size, paths with `/` and in NFC, in code-unit order. `matchGolden(t, name, dir)` compares it with `test/golden/<name>/` file by file, and `npm run golden:update` rewrites that folder; it runs the tests with `SLURPO_GOLDEN_UPDATE=1`. Both take `skip`, to leave out a state folder inside a mirror. Git converts no line ending under `test/golden/` and under a scenario's `files/` (`.gitattributes`), and ignores nothing there (`.gitignore`): a site may have a folder named `dist` or `node_modules`, which git leaves out everywhere else. |
+| The clock | `fakeClock()` is a `Clock` whose `sleep` returns at once and adds to its time, for the pacing and retry tests. Its `random()` is 0 unless the test says otherwise. With `{ manual: true }` a sleep waits until the test calls `advance(ms)` or `runAll()`, and sleeps wake in the order of their times: for tests in which several jobs wait at once. |
+| A request in a test of the test website | `testGet(url)` is one GET through the guard, the port map and the test authority, without the HTTP client. |
+| Slow tests | A test file named `*.nightly.ts` is run by `npm run test:nightly` and not by `npm test`. Code shared with ordinary tests asks `isNightly()`. |
+
+All of these are exported from `test/helpers.ts`; the code is in `test/helpers/`.
 
 ### 4.8 Smaller rules that had no owner
 
@@ -784,24 +821,26 @@ Built first, by one agent. Nothing else starts before it is merged.
 
 | | |
 |---|---|
-| Files | `src/core/types.ts`, `clock.ts`, `site.ts`, `events.ts` (the events of 4.5); `src/core/store/api.ts` (every type and interface of store 3 and 6, no code); `src/core/naming/fold.ts` (`fold`, `EXTENSION`, `isWellFormedPath`); `src/core/urls/normalise.ts` (the code printed in urls 2, with `bareHost`, `bareHostOf`, `originOf`); `src/core/http/guard.ts` (the additions of 4.1); `testsite/server.ts`, `testsite/tls/`; `test/helpers.ts` and `test/helpers/` (4.7); `package.json` (the packages of section 6, the scripts `golden:update` and `test:nightly`); `.gitattributes` for `test/golden/`. |
+| Files | `src/core/types.ts`, `clock.ts`, `site.ts`, `events.ts` (the events of 4.5); `src/core/store/api.ts` (every type and interface of store 3, 6 and 13, and the store's error classes; no other code); `src/core/naming/fold.ts` (`fold`, `EXTENSION`, `isWellFormedPath`); `src/core/urls/normalise.ts` (the code printed in urls 2, with `bareHost`, `bareHostOf`, `originOf`, and `readLocation` of urls 8); `src/core/http/guard.ts` (the additions of 4.1); `testsite/server.ts`, `testsite/main.ts`, `testsite/tls/`, `scripts/make-test-certificate.ts`, `testsite/scenarios/basic/project.yaml`; `test/helpers.ts` and `test/helpers/` (4.7); its own tests in `test/foundation/`, `test/naming/fold.test.ts`, `test/urls/normalise.test.ts`, and more in `test/http/guard.test.ts` and `test/testsite/`; `package.json` (the packages of section 6, the scripts `golden:update` and `test:nightly`); `.gitattributes` and `.gitignore` for `test/golden/` and for the files of the scenarios. |
 | Implements | Section 1 "Shared types", 4.1 (guard), 4.5, 4.7 here. |
 | Provides | Every shared type; the store interface as a TypeScript file; the test helpers. |
 | Tested alone | The guard's port map and second domain; the test website on two domains and with TLS; `fakeClock`; `listTree`; that `store/api.ts` compiles. |
 | Size | Medium |
 | Model | The strongest. It fixes every contract, and a slip here is paid for fourteen times. |
 
-Three files change owner when package 0 is merged: `urls/normalise.ts` goes to package 2, `naming/fold.ts` to package 1, `http/guard.ts` to package 5. `store/api.ts`, `types.ts` and `events.ts` stay with the coordinator: a package that needs a change there asks for it.
+Three files change owner when package 0 is merged, each with its test: `urls/normalise.ts` and `test/urls/normalise.test.ts` go to package 2, `naming/fold.ts` and `test/naming/fold.test.ts` to package 1, `http/guard.ts` and `test/http/guard.test.ts` to package 5. `store/api.ts`, `types.ts`, `clock.ts`, `site.ts`, `events.ts`, `testsite/server.ts`, `testsite/tls/` and `test/helpers/` stay with the coordinator: a package that needs a change there asks for it.
+
+`readLocation` is in `urls/normalise.ts`, which package 2 owns, and is used by package 5. So package 0 writes it, and neither of the two has to touch the other's file.
 
 ### Packages 1 to 14
 
 | # | Package | Files | Implements | Depends on | Tested alone against | Size | Model |
 |---|---|---|---|---|---|---|---|
 | 1 | Naming | `src/core/naming/` (`candidates.ts`, `claim.ts`, `media-types.ts`, `unassigned.ts`), `test/naming/` | naming 2 to 6, 9 | 0. `PathClaims` from `store/api.ts`, with a map in memory standing in for the store. | The 123 rows of naming 13 and the 16 groups of naming 14, each group in every order; properties 1 to 7 of naming 12 (property 7 on all three systems). `experiments/naming/cases.mjs`, `prop.mjs` and `tree.mjs` become the tests; `second.py` is the second opinion. | Medium | Mid-tier |
-| 2 | URLs and rules | `src/core/urls/rules.ts`, `scope.ts`, `decide.ts`, and `normalise.ts` from package 0; `test/urls/` | urls 2 to 7, 12 | 0, `tldts` | The tables of urls 2 (74 rows), 4 (17 rows) and 6 (29 rows, now against `tldts`); properties 2, 3, 4 and 6 of urls 15. `experiments/urls/t-norm.mjs`, `t-decide.mjs`, `t-order.mjs`, `t-misc.mjs` and `vmtest.mjs` become the tests. | Medium | Mid-tier |
+| 2 | URLs and rules | `src/core/urls/rules.ts`, `scope.ts`, `decide.ts`, and `normalise.ts` from package 0, to which it adds `readable`; `test/urls/` | urls 2 to 7, 12 | 0, `tldts` | The tables of urls 2 (74 rows), 4 (17 rows) and 6 (29 rows, now against `tldts`); properties 2, 3, 4 and 6 of urls 15. `experiments/urls/t-norm.mjs`, `t-decide.mjs`, `t-order.mjs`, `t-misc.mjs` and `vmtest.mjs` become the tests. | Medium | Mid-tier |
 | 3 | Robots and sitemaps | `src/core/urls/robots.ts`, `sitemap.ts`; `test/urls/robots.test.ts`, `sitemap.test.ts` | urls 9, 10 | 0 | The 26 rows of urls 9, the table of the three `robots` values, the marks table, property 5 of urls 15, the `lastmod` forms. `t-robots.mjs` and `t-sitemap.mjs` become the tests. | Small | Mid-tier |
 | 4 | State store | `src/core/store/` (`db.ts`, `schema.ts`, `site-store.ts`, `files.ts`, `lock.ts`), `test/store/` | store, all of it | 0. A three-line claim stands in for naming in its tests. | The 20 transitions and the two code tables of store 5; the 12 invariants after random sequences of calls, the counts and the file index among them; the six reader rules of store 11, as tests that `SiteReader` holds no read transaction after any call returns; `kill -9` after each step of A1 to A8 and B1 to B9 in a child process; the replay of moves, with the cases of naming 6; the lock (`lock-holder.mjs`, `lock-try.mjs`); `startRun` after a run that died; `verifyCopies`; `collectRaw`; the queue queries (`check1.mjs` to `check4.mjs`, `schema.sql`); property 8 of naming 12 once package 1 exists. **As a nightly benchmark, not a unit test:** the twelve marks of store 14 ("Marks the store must meet") on E5's data, starting from the scripts in `experiments/e5/`; and the list "What E5 did not measure" there says what those scripts do not yet cover. | Large | The strongest |
-| 5 | HTTP | `src/core/http/client.ts`, `decode.ts`, `media.ts`, `auth.ts`, and `guard.ts` from package 0; `test/http/` | 4.1, 4.2 here; urls 8 (`readLocation`), 11 (headers, logins, what counts as a page) | 0, `undici`, `tough-cookie` | The test website, with a small scenario of its own (`testsite/scenarios/http/`): each `Content-Encoding`, a body cut short, a slow body, each row of the failure table, the `Location` forms, the `Referer` table (`t-ref.mjs`), the login host rules, a `cookies.txt`, the offline guard. | Medium | Mid-tier, reviewed by the strongest: streams and aborts are easy to get subtly wrong |
+| 5 | HTTP | `src/core/http/client.ts`, `decode.ts`, `media.ts`, `auth.ts`, and `guard.ts` from package 0; `test/http/` | 4.1, 4.2 here; urls 8 (redirect answers; it calls `readLocation`, which package 0 wrote), 11 (headers, logins, what counts as a page) | 0, `undici`, `tough-cookie` | The test website, with a small scenario of its own (`testsite/scenarios/http/`): each `Content-Encoding`, a body cut short, a slow body, each row of the failure table, the `Location` forms, the `Referer` table (`t-ref.mjs`), the login host rules, a `cookies.txt`, the offline guard. | Medium | Mid-tier, reviewed by the strongest: streams and aborts are easy to get subtly wrong |
 | 6 | Extractor | `src/core/extract/`, `test/extract/` | localize 2 to 6 | 0, `parse5`, `css-tree` | Every row of the tables of localize 4 and 5; the `srcset` and refresh steps; the character-set table; masking; properties 7 to 10 of localize 13. `experiments/localize/proto.mjs` and `cssfind.mjs` are the reference, with the differences localize lists; `t1.mjs` to `t9.mjs` become tests. It also fixes the place-with-span type that package 7 reads. | Medium | Mid-tier, with the prototype beside it |
 | 7 | Localizer | `src/core/localize/`, `test/localize/` | localize 7 to 10 | 0, 6. The pass needs package 4 for its last tests. | The tables of localize 7 and 8; `relative` and its six rows; properties 1 to 6 and 11 of localize 13; the fallback; the pass against the store, run twice. It can start on `relative`, escaping, splicing and the check with package 6's type alone. | Large | The strongest |
 | 8 | Pacing, retries and frontier | `src/core/crawl/pacer.ts`, `retry.ts`, `frontier.ts`, `robots-gate.ts`; `test/crawl/` | urls 9 (fetching `robots.txt`), 11 (pacing, retries, closing a host); store 12 | 0. A fake of five store calls, then package 4. | With `fakeClock`: gaps never below the delay, jitter only adds, `Retry-After` holds the whole host, each closing rule, the 24-hour and 30-day use of `robots.txt`, more than 256 hosts, a closed origin on an anchor host and on another. | Medium | The strongest |
@@ -840,16 +879,17 @@ Nine packages can run at once in stage B. Stages D and F are the two integration
 
 | Package | Used by | Version | Licence | In the plan? |
 |---|---|---|---|---|
-| `undici` | `http/client.ts` | 8.14 or later in the 8 line | MIT | Yes |
+| `undici` | `http/client.ts` | 8.14 or later in the 8 line: `^8.14.1` in `package.json`, 8.14.1 installed | MIT | Yes |
 | `parse5` | `extract/`, `localize/` | 8.1.1 exactly | MIT | Yes |
 | `css-tree` | `extract/`, `localize/` (the tokeniser) | 3.2.1 exactly | MIT | Yes |
-| `tldts` | `urls/scope.ts` (registrable domain) | Current, recorded by package 0 | MIT | Yes |
-| `tough-cookie` | `http/auth.ts` (the cookie jar) | Current, recorded by package 0 | BSD-3-Clause | Yes |
+| `tldts` | `urls/scope.ts` (registrable domain) | `^7.6.10`, 7.6.10 installed | MIT | Yes |
+| `tough-cookie` | `http/auth.ts` (the cookie jar) | `^6.1.1`, 6.1.1 installed | BSD-3-Clause | Yes |
 | `robots-parser` | – | – | – | **Dropped.** Slurpo's own parser replaces it (urls 9). |
 
 - No package is added that the plan does not name.
 - `parse5` and `css-tree` are pinned to one version, because results depend on their exact behaviour and a change of either raises `EXTRACTOR_VERSION` (localize 6).
-- They bring three packages with them: `entities` (BSD-2-Clause, for parse5), and `mdn-data` (CC0-1.0) and `source-map-js` (BSD-3-Clause) for css-tree. All three are on the allowed list of `scripts/check-licences.ts`.
+- They bring four packages with them: `entities` 9.0.0 (BSD-2-Clause, for parse5), `mdn-data` 2.27.1 (CC0-1.0) and `source-map-js` 1.3.0 (BSD-3-Clause) for css-tree, and `tldts-core` 7.6.10 (MIT) for tldts. `tough-cookie` uses the same `tldts`. All four are on the allowed list of `scripts/check-licences.ts`.
+- `css-tree` 3.2.1 ships no TypeScript declarations, and `@types/css-tree` is not a package the plan names. Package 6 declares the few functions of the tokeniser it uses in a `.d.ts` file of its own, or asks for that package. The other four packages bring their own declarations.
 - Nothing is needed for character sets (`TextDecoder`), gzip and Brotli (`node:zlib`), hashes (`node:crypto`), the database (`node:sqlite`), sitemap XML (Slurpo's own scanner) or the `cookies.txt` format (Slurpo's own reader).
 - `tldts` should be called as `getDomain(host, { allowPrivateDomains: true })`; package 2 confirms the option against rows 15 to 19 of the scope table (urls 6).
 

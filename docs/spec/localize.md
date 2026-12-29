@@ -325,11 +325,11 @@ Every place gets a number, its `seq`: 0, 1, 2 and so on, in the order of the fir
 ### What the extractor returns
 
 ```ts
-type Kind = "page" | "needed" | "reference";
+type PlaceKind = Kind | "reference";   // in src/core/types.ts; `Kind` is "page" | "needed" everywhere else
 
 interface Place {
   seq: number;
-  kind: Kind;
+  kind: PlaceKind;
   code: number;                 // kind code; 0 for a reference
   text: string;                 // the text of the place, real characters
   fragment: string;             // "" or "#…"
