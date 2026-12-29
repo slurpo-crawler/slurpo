@@ -1,0 +1,13 @@
+# The project a test mirrors this scenario with: test/helpers/scenario.ts
+# writes it into a temporary folder as slurpo.yaml. The HTTP client's own tests
+# ask for single URLs and do not use it.
+version: 1
+
+sites:
+  http:
+    start_urls:
+      - http://http.slurpo.test/
+    timeout: 2s
+    attempts: 1
+    per_host:
+      delay: 0s
