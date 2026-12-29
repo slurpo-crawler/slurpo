@@ -4,8 +4,8 @@
 //
 // `normalise` and `tidy` are the code printed in docs/spec/urls-and-rules.md,
 // section 2. A change to either, or to the ten rules listed there, raises
-// NORMALISE_VERSION. The bare host and the origin are defined in section 1,
-// and reading a `Location` header in section 8.
+// NORMALISE_VERSION. The bare host and the origin are defined in section 1, the
+// readable form in section 5, and reading a `Location` header in section 8.
 //
 // This file imports nothing but a type. The store imports it for the bare
 // host of a URL, so it must stay that way.
@@ -75,16 +75,30 @@ export function bareHost(host: string): string {
   return rest.includes(".") ? rest : host;
 }
 
-/** Scheme, host name and port of a normalised URL. The port is "" when the URL has none. */
-function split(url: string): { scheme: string; host: string; port: string } {
-  const match = /^(https?):\/\/(\[[^\]]*\]|[^/?:]*)(?::([0-9]*))?(?=[/?]|$)/.exec(url);
+/** The parts of a normalised URL. `url` is `scheme://host[:port]` followed by `path` and `query`. */
+export interface UrlParts {
+  scheme: string;
+  /** The host name, without the port. An IPv6 address keeps its brackets. */
+  host: string;
+  /** "" when the URL has none, which is the default port of its scheme. */
+  port: string;
+  /** Without the query. */
+  path: string;
+  /** With its `?`, or "". */
+  query: string;
+}
+
+/** Splits a normalised URL. Any other text is a TypeError: it is a mistake in the program, not in a page. */
+export function splitUrl(url: string): UrlParts {
+  const match = /^(https?):\/\/(\[[^\]]*\]|[^/?:]*)(?::([0-9]*))?(?=[/?]|$)([^?]*)(.*)$/.exec(url);
   if (!match) throw new TypeError(`Not a normalised URL: ${url.slice(0, 200)}`);
-  return { scheme: match[1] as string, host: match[2] as string, port: match[3] ?? "" };
+  const [, scheme = "", host = "", port = "", path = "", query = ""] = match;
+  return { scheme, host, port, path, query };
 }
 
 /** The bare host of a normalised URL, without the port: `example.com` for `https://www.example.com:8443/a`. */
 export function bareHostOf(url: string): string {
-  return bareHost(split(url).host);
+  return bareHost(splitUrl(url).host);
 }
 
 /**
@@ -93,8 +107,27 @@ export function bareHostOf(url: string): string {
  * unit of `robots.txt`.
  */
 export function originOf(url: string): string {
-  const { scheme, host, port } = split(url);
+  const { scheme, host, port } = splitUrl(url);
   return port === "" ? `${scheme}://${host}` : `${scheme}://${host}:${port}`;
+}
+
+/**
+ * The readable form of a normalised URL (urls-and-rules.md, section 5): every
+ * run of `%80` to `%FF` that is valid UTF-8 is decoded, and the result is put
+ * into NFC. ASCII escapes such as `%20` and `%2F` stay. Rules written with
+ * letters outside ASCII are matched against this form. It identifies nothing:
+ * two different URLs can have the same readable form.
+ */
+export function readable(url: string): string {
+  return url
+    .replace(/(?:%[89A-F][0-9A-F])+/g, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run;
+      }
+    })
+    .normalize("NFC");
 }
 
 /**
